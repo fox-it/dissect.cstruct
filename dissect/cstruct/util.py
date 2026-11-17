@@ -289,6 +289,9 @@ def offsetof(type_: type[Structure], name: str) -> int:
         raise TypeError(f"Type '{type_.__name__}' is not a structure")
     if (member := type_.__members__.get(name)) is None:
         raise ValueError(f"Structure '{type_.__name__}' does not have a field named '{name}'")
+    if member.bits:
+        # Like in C, e.g. b of uint16 a : 4, uint16 b : 4; doesn't start at a byte
+        raise ValueError(f"Field '{name}' of structure '{type_.__name__}' is a bit field")
 
     field = next(
         field

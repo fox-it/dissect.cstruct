@@ -8,20 +8,20 @@ from collections import ChainMap
 from collections.abc import MutableMapping
 from contextlib import contextmanager
 from enum import Enum
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from itertools import chain, repeat
 from operator import attrgetter
 from textwrap import dedent
 from types import FunctionType
 from typing import TYPE_CHECKING, Any, BinaryIO
 
-from dissect.cstruct.bitbuffer import BitBuffer
-from dissect.cstruct.exception import DefinitionError
+from dissect.cstruct.exception import DefinitionError, Error, WriteError
 from dissect.cstruct.expression import Expression
 from dissect.cstruct.lexer import IDENTIFIER_TYPES
 from dissect.cstruct.types.base import (
     _BUFFER_TYPES,
     _IMMUTABLE_TYPES,
+    _WRITE_ERRORS,
     BaseArray,
     BaseType,
     MetaType,
@@ -33,6 +33,8 @@ from dissect.cstruct.types.int import Int
 from dissect.cstruct.types.packed import Packed
 from dissect.cstruct.types.pointer import Pointer
 from dissect.cstruct.types.void import Void
+from dissect.cstruct.types.wchar import Wchar
+from dissect.cstruct.util import ENDIANNESS_TO_BYTEORDER_MAP
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -52,7 +54,28 @@ class Field:
         self.type = type_
         self.bits = bits
         self.offset = offset
+        # The offset of the first bit of a bit field within its storage unit
+        # A bit field with a bit offset of 0 starts a new storage unit
+        self.bit_offset = 0
         self.alignment = type_.__alignment__ or 1
+
+    @cached_property
+    def bits_type(self) -> type[Int | Packed]:
+        """The integer type that the bits of a bit field are read and written as, e.g. ``uint8`` for ``char c : 4``.
+
+        Raises a :class:`DefinitionError` for a type that can't be a bit field, e.g. ``float f : 4``.
+        """
+        type_ = self.type
+        if isinstance(type_, EnumMetaType):
+            type_ = type_.__type__
+        if issubclass(type_, Char):
+            return type_.__cs__.uint8
+        if issubclass(type_, Wchar):
+            return type_.__cs__.uint16
+        # E.g. float, uleb128 or a pointer
+        if not (issubclass(type_, (Int, Packed)) and issubclass(type_, int)):
+            raise DefinitionError(f"Bit fields of type {type_.__name__} are unsupported")
+        return type_
 
     def __repr__(self) -> str:
         bits_str = f" : {self.bits}" if self.bits else ""
@@ -121,6 +144,12 @@ class StructureMetaType(MetaType):
             if field._name in lookup and field._name != "_":
                 raise DefinitionError(f"Duplicate field name: {field._name}")
 
+            if field.bits is not None and field.bits <= 0:
+                raise DefinitionError(f"Width of bit field {field._name} is zero or negative")
+
+            if field.bits and field.bits > field.bits_type.__size__ * 8:
+                raise DefinitionError(f"Width of bit field {field._name} exceeds its type")
+
             if not field.type.__dynamic__:
                 static_sizes[field._name] = field.type.__size__
 
@@ -178,11 +207,9 @@ class StructureMetaType(MetaType):
         # The current alignment for this structure
         alignment = 0
 
-        # The current bit field type
+        # The type of the current storage unit of bit fields
         bits_type = None
-        # The offset of the current bit field, set to None if we become dynamic
-        bits_field_offset = 0
-        # How many bits we have left in the current bit field
+        # How many bits we have left in the current storage unit
         bits_remaining = 0
 
         for field in fields:
@@ -190,7 +217,21 @@ class StructureMetaType(MetaType):
                 # If a field already has an offset, it's leading
                 offset = field.offset
 
-            if align and offset is not None:
+            # Bit fields have special logic, modelled after MSVC. A bit field shares the current storage unit...
+            shares_bits = (
+                field.bits
+                # ... if there is one
+                and bits_type is not None
+                # ... of the same size, e.g. not for uint16 f1 : 8, uint32 f2 : 8;
+                and field.bits_type.__size__ == bits_type.__size__
+                # ... with enough bits left, e.g. not for uint8 f1 : 4, uint8 f2 : 6;
+                and field.bits <= bits_remaining
+                # ... and it doesn't have its own offset
+                and field.offset is None
+            )
+
+            # A bit field that shares a storage unit is already aligned
+            if align and offset is not None and not shares_bits:
                 # Round to next alignment
                 offset += -offset & (field.alignment - 1)
 
@@ -198,45 +239,22 @@ class StructureMetaType(MetaType):
             alignment = max(alignment, field.alignment)
 
             if field.bits:
-                field_type = field.type
-
-                if isinstance(field_type, EnumMetaType):
-                    field_type = field_type.__type__
-
-                if not issubclass(field_type, (Int, Char)) and not (
-                    issubclass(field_type, Packed) and issubclass(field_type, int)
-                ):
-                    raise DefinitionError(f"Bit fields of type {field.type.__name__} are unsupported")
-
-                # Bit fields have special logic
-                if (
-                    # Exhausted a bit field
-                    bits_remaining == 0
-                    # Moved to a bit field of another type, e.g. uint16 f1 : 8, uint32 f2 : 8;
-                    or field_type != bits_type
-                    # Still processing a bit field, but it's at a different offset due to alignment or a manual offset
-                    or (None not in (offset, bits_field_offset) and offset > bits_field_offset + bits_type.__size__)
-                ):
-                    # ... if any of this is true, we have to move to the next field
-                    bits_type = field_type
-                    bits_count = bits_type.__size__ * 8
-                    bits_remaining = bits_count
-                    bits_field_offset = offset
+                if not shares_bits:
+                    # Start a new storage unit
+                    bits_type = field.bits_type
+                    bits_remaining = bits_type.__size__ * 8
+                    field.offset = offset
 
                     if offset is not None:
                         # We're not dynamic, update the structure size and current offset
                         offset += bits_type.__size__
 
-                    field.offset = bits_field_offset
-
+                field.bit_offset = bits_type.__size__ * 8 - bits_remaining
                 bits_remaining -= field.bits
-
-                if bits_remaining < 0:
-                    raise DefinitionError("Straddled bit fields are unsupported")
             else:
                 # Reset bits stuff
                 bits_type = None
-                bits_field_offset = bits_remaining = 0
+                bits_remaining = 0
 
                 field.offset = offset
 
@@ -261,7 +279,6 @@ class StructureMetaType(MetaType):
         return offset, alignment
 
     def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> Self:  # type: ignore
-        bit_buffer = None
         struct_start = stream.tell()
 
         result = {}
@@ -269,30 +286,29 @@ class StructureMetaType(MetaType):
         for field in cls.__fields__:
             offset = stream.tell()
 
-            if field.offset is not None and offset != struct_start + field.offset:
+            if (field_offset := field.offset) is not None and offset != struct_start + field_offset:
                 # Field is at a specific offset, either aligned or added that way
-                offset = struct_start + field.offset
+                offset = struct_start + field_offset
                 stream.seek(offset)
 
-            if cls.__align__ and field.offset is None:
+            # A bit field that shares a storage unit is already aligned
+            if cls.__align__ and field_offset is None and not (field.bits and field.bit_offset):
                 # Previous field was dynamically sized and we need to align
                 offset += -offset & (field.alignment - 1)
                 stream.seek(offset)
 
             if field.bits:
-                if bit_buffer is None:
-                    bit_buffer = BitBuffer(stream, endian=endian)
+                bits_type = field.bits_type
+                if not field.bit_offset:
+                    unit = bits_type._read(stream, endian=endian)
+                    little = ENDIANNESS_TO_BYTEORDER_MAP[endian] == "little"
 
-                if isinstance(field.type, EnumMetaType):
-                    value = field.type(bit_buffer.read(field.type.__type__, field.bits))
-                else:
-                    value = bit_buffer.read(field.type, field.bits)
+                value = _get_bits(unit, bits_type, field.bit_offset, field.bits, little)
+                # Values are of the integer type of the bit field, e.g. a uint8 for char c : 4
+                value = field.type(value) if isinstance(field.type, EnumMetaType) else type.__call__(bits_type, value)
 
                 result[field._name] = value
                 continue
-
-            if bit_buffer is not None:
-                bit_buffer.reset()
 
             value = field.type._read(stream, context=result, endian=endian)
 
@@ -323,23 +339,20 @@ class StructureMetaType(MetaType):
         return result
 
     def _write(cls, stream: BinaryIO, data: Structure, *, endian: Endianness) -> int:
-        bit_buffer = None
+        # The type of the storage unit of the bit fields that are being written, and its value
+        unit_type = None
+        unit = 0
         struct_start = stream.tell()
 
         for field in cls.__fields__:
-            field_type = field.type
+            field_type = field.bits_type if field.bits else field.type
+            shares_unit = field.bits and field.bit_offset
 
-            if bit_buffer is not None and bit_buffer._type is not None:
-                bit_field_type = (
-                    (field_type.__type__ if isinstance(field_type, EnumMetaType) else field_type)
-                    if field.bits
-                    else None
-                )
-                # Current field is not a bit field, but previous was
-                # Or, moved to a bit field of another type, e.g. uint16 f1 : 8, uint32 f2 : 8;
-                if bit_buffer._type != bit_field_type:
-                    # Flush the current bit buffer so we can process alignment properly
-                    bit_buffer.flush()
+            # The storage unit is written before the first field that doesn't share it, e.g. f2 of
+            # uint16 f1 : 8, uint32 f2 : 8;
+            if unit_type is not None and not shares_unit:
+                _write_unit(stream, unit_type, unit, endian)
+                unit_type = None
 
             offset = stream.tell()
 
@@ -348,32 +361,30 @@ class StructureMetaType(MetaType):
                 stream.write(b"\x00" * (struct_start + field.offset - offset))
                 offset = struct_start + field.offset
 
-            if cls.__align__ and field.offset is None:
-                bit_type = bit_buffer._type if bit_buffer is not None else None
-                if bit_type is None or bit_buffer._remaining == 0 or bit_type != field_type:
-                    # Previous field was dynamically sized and we need to align
-                    align_pad = -offset & (field.alignment - 1)
-                    stream.write(b"\x00" * align_pad)
-                    offset += align_pad
+            # A bit field that shares a storage unit is already aligned
+            if cls.__align__ and field.offset is None and not shares_unit:
+                # Previous field was dynamically sized and we need to align
+                align_pad = -offset & (field.alignment - 1)
+                stream.write(b"\x00" * align_pad)
+                offset += align_pad
 
             value = getattr(data, field._name)
             if value is None:
                 value = field_type.__default__()
 
             if field.bits:
-                if bit_buffer is None:
-                    bit_buffer = BitBuffer(stream, endian=endian)
+                if not shares_unit:
+                    unit_type = field_type
+                    unit = 0
+                    little = ENDIANNESS_TO_BYTEORDER_MAP[endian] == "little"
 
-                if isinstance(field_type, EnumMetaType):
-                    # Enum members and plain integers are shifted into the buffer the same way
-                    bit_buffer.write(field_type.__type__, value, field.bits)
-                else:
-                    bit_buffer.write(field_type, value, field.bits)
+                # Enum members and plain integers are shifted into the storage unit the same way
+                unit |= _set_bits(value, field_type, field.bit_offset, field.bits, little)
             else:
                 field_type._write(stream, value, endian=endian)
 
-        if bit_buffer is not None and bit_buffer._type is not None:
-            bit_buffer.flush()
+        if unit_type is not None:
+            _write_unit(stream, unit_type, unit, endian)
 
         if cls.__align__:
             # Align the stream
@@ -677,7 +688,14 @@ class UnionMetaType(StructureMetaType):
                 start = field.offset
 
             buf.seek(offset + start)
-            value = field_type._read(buf, context=result, endian=endian)
+            if field.bits:
+                # Every bit field of a union starts at the first bit of its storage unit
+                bits_type = field.bits_type
+                unit = bits_type._read(buf, endian=endian)
+                value = _get_bits(unit, bits_type, 0, field.bits, ENDIANNESS_TO_BYTEORDER_MAP[endian] == "little")
+                value = field_type(value) if isinstance(field_type, EnumMetaType) else type.__call__(bits_type, value)
+            else:
+                value = field_type._read(buf, context=result, endian=endian)
 
             result[field._name] = value
             if field.type.__dynamic__:
@@ -728,8 +746,23 @@ class UnionMetaType(StructureMetaType):
         return obj
 
     def _write_field(cls) -> Field | None:
-        """Return the field to write a union by, its largest field and preferably not an anonymous structure."""
-        return max(cls.__fields__, key=lambda e: (e.type.__size__ or 0, e.name is not None), default=None)
+        """Return the field to write a union by.
+
+        This is its largest field. Of fields of the same size, it's preferably one that holds all bits, which a bit
+        field or a structure might not, e.g. b of ``union { struct { uint8 x : 4; } s; uint8 b; }``. Then a structure
+        before a bit field, the widest bit field, and a named field before an anonymous structure.
+        """
+        return max(
+            cls.__fields__,
+            key=lambda e: (
+                e.type.__size__ or 0,
+                not e.bits,
+                not issubclass(e.type, Structure),
+                e.bits or 0,
+                e.name is not None,
+            ),
+            default=None,
+        )
 
     def _write(cls, stream: BinaryIO, data: Union, *, endian: Endianness) -> int:
         if cls.__dynamic__:
@@ -739,8 +772,11 @@ class UnionMetaType(StructureMetaType):
         expected_offset = offset + len(cls)
 
         if (field := cls._write_field()) is not None:
-            # Write the value
-            field.type._write(stream, getattr(data, field._name), endian=endian)
+            value = getattr(data, field._name)
+            if field.bits:
+                _write_union_bits(stream, field, value, data._buf or bytes(len(cls)), data._endian, endian)
+            else:
+                field.type._write(stream, value, endian=endian)
 
         # If we haven't filled the union size yet, pad it
         if remaining := expected_offset - stream.tell():
@@ -773,19 +809,32 @@ class Union(Structure, metaclass=UnionMetaType):
 
         buf = io.BytesIO(cur_buf)
         field = self.__class__.__lookup__[attr]
-        if field.offset:
-            buf.seek(field.offset)
+        offset = field.offset or 0
+        buf.seek(offset)
 
+        field_type = field.bits_type if field.bits else field.type
         if (value := getattr(self, attr)) is None:
-            value = field.type.__default__()
+            value = field_type.__default__()
 
-        field.type._write(buf, value, endian=self._endian)
+        # The bytes stay as they were if writing fails
+        new_buf = cur_buf
+        try:
+            if field.bits:
+                _write_union_bits(buf, field, value, cur_buf[offset:], self._endian, self._endian)
+            else:
+                field_type._write(buf, value, endian=self._endian)
+            new_buf = buf.getvalue()
+        except Error:
+            raise
+        except _WRITE_ERRORS as e:
+            raise WriteError(f"Cannot write {self.__class__.__name__}: {e}") from e
+        finally:
+            # The fields are read back from the bytes also if writing fails, e.g. b stays 0 after u.b = 300
+            object.__setattr__(self, "_buf", new_buf)
+            self._update()
 
-        object.__setattr__(self, "_buf", buf.getvalue())
-        self._update()
-
-        # (Re-)proxify all values
-        self._proxify()
+            # (Re-)proxify all values
+            self._proxify()
 
     def _update(self) -> None:
         result, sizes = self.__class__._read_fields(io.BytesIO(self._buf), endian=self._endian)
@@ -1146,6 +1195,64 @@ def _generate_union__init__(fields: list[Field]) -> FunctionType:
     )
 
 
+def _write_union_bits(
+    stream: BinaryIO, field: Field, value: int, buf: bytes, buf_endian: Endianness, endian: Endianness
+) -> None:
+    """Write a bit field of a union with the other bits of its storage unit, which are read from ``buf``.
+
+    The other bits can belong to other fields, e.g. the high bits of b in ``union { uint8 a : 4; uint8 b; }``.
+    """
+    type_ = field.bits_type
+    little = ENDIANNESS_TO_BYTEORDER_MAP[endian] == "little"
+    unit = _set_bits(value, type_, 0, field.bits, little)
+
+    # The other bits are written as if they're a bit field after it
+    if other_bits := type_.__size__ * 8 - field.bits:
+        buf_unit = type_._read(io.BytesIO(buf), endian=buf_endian)
+        buf_little = ENDIANNESS_TO_BYTEORDER_MAP[buf_endian] == "little"
+        other = _get_bits(buf_unit, type_, field.bits, other_bits, buf_little)
+        unit |= _set_bits(other, type_, field.bits, other_bits, little)
+
+    _write_unit(stream, type_, unit, endian)
+
+
+def _get_bits(unit: int, type_: type[Int | Packed], bit_offset: int, bits: int, little: bool) -> int:
+    """Return the value of a bit field from the value of its storage unit.
+
+    Little endian puts the first bit field in the least significant bits and big endian in the most significant bits,
+    e.g. ``0x21`` for ``uint8 a : 4, uint8 b : 4;`` is ``a = 1, b = 2`` in little endian and ``a = 2, b = 1`` in big
+    endian.
+    """
+    shift = bit_offset if little else type_.__size__ * 8 - bit_offset - bits
+    value = (unit >> shift) & ((1 << bits) - 1)
+    if type_.__signed__:
+        # Two's complement, e.g. 0b1111 is -1 in a signed field of 4 bits
+        sign = 1 << (bits - 1)
+        value = (value ^ sign) - sign
+    return value
+
+
+def _set_bits(value: int, type_: type[Int | Packed], bit_offset: int, bits: int, little: bool) -> int:
+    """Return the bits of the value of a bit field at its position in its storage unit, like :func:`_get_bits`."""
+    if type_.__signed__:
+        if (value + (1 << (bits - 1))) >> bits:
+            raise OverflowError(f"Value {int(value)} doesn't fit in a signed {bits}-bit field")
+        value &= (1 << bits) - 1
+    elif value >> bits:
+        raise OverflowError(f"Value {int(value)} doesn't fit in an unsigned {bits}-bit field")
+
+    return value << (bit_offset if little else type_.__size__ * 8 - bit_offset - bits)
+
+
+def _write_unit(stream: BinaryIO, type_: type[Int | Packed], unit: int, endian: Endianness) -> None:
+    """Write the value of a storage unit of bit fields."""
+    if type_.__signed__:
+        # The bits are combined unsigned, a signed type writes them in two's complement
+        sign = 1 << (type_.__size__ * 8 - 1)
+        unit = (unit ^ sign) - sign
+    type_._write(stream, unit, endian=endian)
+
+
 def _generate__init__globals(fields: list[Field]) -> dict[str, Any]:
     """Generates the default factories, types and conversion functions of fields for an ``__init__`` method.
 
@@ -1156,18 +1263,12 @@ def _generate__init__globals(fields: list[Field]) -> dict[str, Any]:
     """
     result = {}
     for i, field in enumerate(fields):
-        type_ = _value_type(field)
+        # Character bit fields are integers, e.g. 0xff for char c : 8
+        type_ = field.bits_type if field.bits and issubclass(field.type, (Char, Wchar)) else field.type
         result[f"_{i}_default"] = _default_factory(type_)
         result[f"_{i}_type"] = type_
         result[f"_{i}_normalize"] = type_._normalize
     return result
-
-
-def _value_type(field: Field) -> type[BaseType]:
-    """Return the type of the values of a field, which is ``uint8`` for character bit fields."""
-    if field.bits and issubclass(field.type, Char):
-        return field.type.__cs__.uint8
-    return field.type
 
 
 def _default_factory(type_: type[BaseType]) -> Callable[[], Any]:

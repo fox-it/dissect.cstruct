@@ -138,6 +138,27 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
         pytest.param(
             """
             struct Test {
+                uint16 a : 4;
+                char b : 4;
+                wchar c : 4;
+            };
+            """,
+            """
+            class Test(Structure):
+                a: uint16
+                b: uint8
+                c: uint16
+                @overload
+                def __init__(self, /, a: uint16 | None = ..., b: uint8 | None = ..., c: uint16 | None = ...): ...
+                @overload
+                def __init__(self, fh: bytes | memoryview | bytearray | BinaryIO, /): ...
+
+            """,
+            id="bitfield",
+        ),
+        pytest.param(
+            """
+            struct Test {
                 union {
                     uint8 a;
                     uint8 b;

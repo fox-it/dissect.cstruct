@@ -11,10 +11,13 @@ from dissect.cstruct.exception import DefinitionError
 if TYPE_CHECKING:
     from dissect.cstruct.cstruct import cstruct
 
+pytestmark = pytest.mark.filterwarnings("ignore:The 'BitBuffer' class is deprecated:DeprecationWarning")
+
 
 def test_bitbuffer_read(cs: cstruct) -> None:
-    # http://mjfrazer.org/mjfrazer/bitfields/
-    bb = BitBuffer(BytesIO(b"\xff"), endian="<")
+    with pytest.warns(DeprecationWarning, match="^The 'BitBuffer' class is deprecated.$"):
+        # http://mjfrazer.org/mjfrazer/bitfields/
+        bb = BitBuffer(BytesIO(b"\xff"), endian="<")
     assert bb.read(cs.uint8, 8) == 0b11111111
 
     bb = BitBuffer(BytesIO(b"\xf0"), endian="<")

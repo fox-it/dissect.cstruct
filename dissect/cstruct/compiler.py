@@ -13,7 +13,6 @@ from textwrap import indent
 from typing import TYPE_CHECKING, Any
 
 from dissect.cstruct.exception import (
-    DefinitionError,
     EOFError,
     Error,
     ReadError,
@@ -42,7 +41,6 @@ from dissect.cstruct.types.structure import (
     UnionMetaType,
     UnionProxy,
     _uses_generated_init,
-    _value_type,
 )
 from dissect.cstruct.util import ENDIANNESS_TO_BYTEORDER_MAP, _struct
 
@@ -190,9 +188,6 @@ def _check_supported(cls: type[Structure], fields: list[Field]) -> None:
         if not issubclass(field_type, SUPPORTED_TYPES):
             raise TypeError(f"Unsupported type for compiler: {field_type}")
 
-        if field.bits and field_type.__dynamic__:
-            raise TypeError(f"Unsupported type for bit field: {field_type}")
-
 
 class _Fallback:
     """Lazily compiled ``_read`` function without inlined structures.
@@ -212,6 +207,10 @@ class _Fallback:
 
 
 _ENDIANNESS = ("<", ">", "!", "@", "=")
+
+# The code of a set of the endianness characters that put the first bit field in the least significant bits, e.g.
+# "{'<', '@', '='}". A set literal of constants is looked up as a frozenset constant.
+_LITTLE_ENDIAN = "{" + ", ".join(repr(e) for e in _ENDIANNESS if ENDIANNESS_TO_BYTEORDER_MAP[e] == "little") + "}"
 
 # Types of which the value can be used as an integer directly
 _INTEGER_TYPES = (Int, Packed, Enum, Flag)
@@ -259,7 +258,6 @@ _GLOBALS = {
     "_EOFError": EOFError,
     "_ReadError": ReadError,
     "_WriteError": WriteError,
-    "_DefinitionError": DefinitionError,
     "_field_bytes": _field_bytes,
     "_array_values": _array_values,
     "_or_default": _or_default,
@@ -285,8 +283,6 @@ class _SourceGenerator:
         # Witnesses of inlined structure types (symbol of the type -> symbol of its __init__ at compile time)
         self._witnesses: dict[str, str] = {}
 
-        # The state of the bit buffer: the type of its current value and the remaining bits
-        self._bits: tuple[type[BaseType], int] | None = None
         self._var_ids: dict[str, int] = {}
 
     def _type_symbol(self, type_: type[BaseType]) -> str:
@@ -315,18 +311,6 @@ class _SourceGenerator:
     def _modified_checks(self) -> list[str]:
         """Return the conditions that are true if any of the inlined types were modified after compilation."""
         return [f"{type_}.__init__ is not {init}" for type_, init in self._witnesses.items()]
-
-    def _starts_bit_value(self, field: Field) -> bool:
-        """Return whether a bit field is the first of a new value of the bit buffer."""
-        return self._bits is None or self._bits[1] == 0 or self._bits[0] is not _get_bit_buffer_type(field)
-
-    def _advance_bits(self, field: Field) -> int:
-        """Update the state of the bit buffer for a bit field, returns the bits that were remaining before it."""
-        if self._starts_bit_value(field):
-            self._bits = (_get_bit_buffer_type(field), _get_bits_type(field).__size__ * 8)
-        remaining = self._bits[1]
-        self._bits = (self._bits[0], remaining - field.bits)
-        return remaining
 
     def generate(self) -> MethodType:
         source = self.generate_source()
@@ -495,9 +479,6 @@ class _ReadSourceGenerator(_SourceGenerator):
             if isinstance(field_type, EnumMetaType):
                 field_type = field_type.__type__
 
-            if not field.bits:
-                self._bits = None
-
             size = field_type.__size__
 
             # Sub structure that we can inline into the current block
@@ -519,12 +500,13 @@ class _ReadSourceGenerator(_SourceGenerator):
 
             # Bit fields
             elif field.bits:
-                if not self._starts_bit_value(field):
-                    # Only reading a new value into the bit buffer moves the stream
+                yield from flush()
+                if not field.bit_offset:
+                    yield from align_to_field(field)
+                else:
+                    # Only reading a new storage unit moves the stream
                     size = 0
 
-                yield from flush()
-                yield from align_to_field(field)
                 yield from self._generate_bits_source(field)
 
             # Everything else - basic and composite types (and arrays of them), and inlined structures
@@ -601,32 +583,29 @@ class _ReadSourceGenerator(_SourceGenerator):
 
     def _generate_bits_source(self, field: Field) -> Iterator[str]:
         """Generate the code for reading a bit field."""
-        read_type = _get_bits_type(field)
-        new_value = self._starts_bit_value(field)
-        remaining = self._advance_bits(field)
+        read_type = field.bits_type
 
         lines = []
-        if new_value:
-            lines.append(f"_bit_buffer = {self._type_symbol(read_type)}._read(stream, endian=endian)")
+        if not field.bit_offset:
+            lines.append(f"_bit_unit = {self._type_symbol(read_type)}._read(stream, endian=endian)")
 
-        if field.bits > remaining:
-            lines.append('raise _DefinitionError("Reading straddled bits is unsupported")')
-            yield _block(lines)
-            return
+        # Little endian puts the first bit field in the least significant bits
+        little = field.bit_offset
+        big = read_type.__size__ * 8 - field.bit_offset - field.bits
+        shift = f"({little} if endian in {_LITTLE_ENDIAN} else {big})"
+        lines.append(f"_bit_value = (_bit_unit >> {shift}) & {(1 << field.bits) - 1}")
 
-        mask = (1 << field.bits) - 1
-        # The bit buffer only reads the least significant bits first for explicit little endian
-        lines.append(f'if endian == "<": _bit_value = _bit_buffer & {mask}; _bit_buffer >>= {field.bits}')
-        lines.append(f"else: _bit_value = (_bit_buffer >> {remaining - field.bits}) & {mask}")
-
-        # Character bit fields are returned as the integer type they're read as
-        type_ = self._type_symbol(_value_type(field))
+        if read_type.__signed__:
+            # Two's complement, e.g. 0b1111 is -1 in a signed field of 4 bits
+            sign = 1 << (field.bits - 1)
+            lines.append(f"_bit_value = (_bit_value ^ {sign}) - {sign}")
 
         if issubclass(field.type, (Enum, Flag)):
-            lines.append(_member_lookup(type_, "_bit_value"))
+            lines.append(_member_lookup(self._type_symbol(field.type), "_bit_value"))
             lines.append(self._assign(field, "_member"))
         else:
-            lines.append(self._assign(field, f"_type_call({type_}, _bit_value)"))
+            # Character bit fields are returned as the integer type they're read as
+            lines.append(self._assign(field, f"_type_call({self._type_symbol(read_type)}, _bit_value)"))
 
         yield _block(lines)
 
@@ -900,10 +879,8 @@ class _WriteSourceGenerator(_SourceGenerator):
                 yield f'stream.write(b"\\x00" * (-stream.tell() & ({field.alignment} - 1)))'
 
         for field in self.fields:
-            if not field.bits:
-                self._bits = None
-                if current_bits:
-                    yield from flush()
+            if not field.bits and current_bits:
+                yield from flush()
 
             # Unlike reading, we can't move back in the stream
             if None not in (field.offset, current_offset) and field.offset < current_offset:
@@ -913,19 +890,16 @@ class _WriteSourceGenerator(_SourceGenerator):
 
             # Bit fields
             if field.bits:
-                if self._starts_bit_value(field):
-                    if not _can_pack_bits(field):
+                if not field.bit_offset:
+                    if not _can_pack(field.bits_type):
                         raise TypeError(f"Unsupported type for bit field: {field.type}")
 
                     yield from flush()
                     yield from align_to_field(field)
-                elif field.offset is not None:
-                    raise TypeError(f"Unsupported offset for bit field: {field}")
                 else:
-                    # Only the first bit field of a value moves the stream
+                    # Only the first bit field of a storage unit moves the stream
                     size = 0
 
-                self._advance_bits(field)
                 current_bits.append(field)
 
             # Basic and composite types (and arrays of them), and inlined structures
@@ -977,23 +951,37 @@ class _WriteSourceGenerator(_SourceGenerator):
         yield _block(lines)
 
     def _generate_bits_source(self, fields: list[Field]) -> Iterator[str]:
-        """Generate the code for writing the bit fields that share a value of the bit buffer."""
-        type_ = _get_bits_type(fields[0])
+        """Generate the code for writing the bit fields that share a storage unit."""
+        type_ = fields[0].bits_type
 
         pack = _Pack()
         little = []
-        other = []
-        remaining = type_.__size__ * 8
+        big = []
         for field in fields:
             # Enum members and plain integers are shifted the same way
-            value = self._load_value(field, _get_attribute("data", field._name), pack)
+            value = self._load_value(field.bits_type, _get_attribute("data", field._name), pack)
 
-            remaining -= field.bits
-            little.append(f"{value} << {type_.__size__ * 8 - remaining - field.bits}")
-            other.append(f"{value} << {remaining}")
+            # The bits of each field are signed by its own type, e.g. int8 f1 : 4, uint8 f2 : 4;
+            if field.bits_type.__signed__:
+                sign = 1 << (field.bits - 1)
+                message = f"Value {{int({value})}} doesn't fit in a signed {field.bits}-bit field"
+                pack.lines.append(f'if ({value} + {sign}) >> {field.bits}: raise OverflowError(f"{message}")')
+                value = f"({value} & {(1 << field.bits) - 1})"
+            else:
+                message = f"Value {{int({value})}} doesn't fit in an unsigned {field.bits}-bit field"
+                pack.lines.append(f'if {value} >> {field.bits}: raise OverflowError(f"{message}")')
 
-        # The bit buffer only writes the least significant bits first for explicit little endian
-        self._pack_number(type_, f"({' | '.join(little)} if endian == '<' else {' | '.join(other)})", pack)
+            little.append(f"{value} << {field.bit_offset}")
+            big.append(f"{value} << {type_.__size__ * 8 - field.bit_offset - field.bits}")
+
+        # Little endian puts the first bit field in the least significant bits
+        value = f"({' | '.join(little)} if endian in {_LITTLE_ENDIAN} else {' | '.join(big)})"
+        if type_.__signed__:
+            # The bits are combined unsigned, a signed type packs them in two's complement
+            sign = 1 << (type_.__size__ * 8 - 1)
+            value = f"(({value} ^ {sign}) - {sign})"
+
+        self._pack_number(type_, value, pack)
 
         yield self._generate_pack_source(pack)
 
@@ -1023,10 +1011,10 @@ class _WriteSourceGenerator(_SourceGenerator):
             ]
         )
 
-    def _load_value(self, field: Field, value: str, pack: _Pack) -> str:
-        """Generate the code for loading a value, using the default of its type if it's ``None``."""
+    def _load_value(self, type_: type[BaseType], value: str, pack: _Pack) -> str:
+        """Generate the code for loading a value, using the default of the type if it's ``None``."""
         var = self._var("value")
-        pack.lines.append(f"if ({var} := {value}) is None: {var} = {self._type_symbol(field.type)}.__default__()")
+        pack.lines.append(f"if ({var} := {value}) is None: {var} = {self._type_symbol(type_)}.__default__()")
         return var
 
     def _pack_fields(self, fields: list[Field], var: str, pack: _Pack, proxied: bool = False) -> None:
@@ -1045,7 +1033,7 @@ class _WriteSourceGenerator(_SourceGenerator):
             if char in ("S", "U"):
                 # Inlined structure or union
                 self._witness(field.type)
-                nested = self._load_value(field, value, pack)
+                nested = self._load_value(field.type, value, pack)
                 if proxied:
                     pack.lines.append(f"if type({nested}) is _UnionProxy: {nested} = {nested}.__target__")
 
@@ -1111,7 +1099,7 @@ class _WriteSourceGenerator(_SourceGenerator):
             pack.add(1, read_type.__fmt__, value, f"_or_default({value}, {type_})")
 
         else:
-            self._pack_number(read_type, self._load_value(field, value, pack), pack)
+            self._pack_number(read_type, self._load_value(field_type, value, pack), pack)
 
     def _pack_number(self, type_: type[BaseType], value: str, pack: _Pack) -> None:
         """Generate the code for packing a value of an integer or packed type."""
@@ -1226,12 +1214,6 @@ def _can_pack(type_: type[BaseType]) -> bool:
         return False
 
     return any(issubclass(type_, base) and _has_default_write(type_, base) for base in _PACKABLE_TYPES)
-
-
-def _can_pack_bits(field: Field) -> bool:
-    """Determine if the value of the bit buffer for a bit field can be written by packing it."""
-    type_ = _get_bits_type(field)
-    return issubclass(type_, (Int, Packed)) and _can_pack(type_)
 
 
 def _has_default_write(type_: type[BaseType], base: type[BaseType]) -> bool:
@@ -1355,17 +1337,6 @@ def _struct_functions(fmt: str, name: str) -> dict[str, Callable]:
     The ``@`` endianness uses the ``=`` format, since ``@`` would add padding between items to align them.
     """
     return {endian: getattr(_struct("=" if endian == "@" else endian, fmt), name) for endian in _ENDIANNESS}
-
-
-def _get_bit_buffer_type(field: Field) -> type[BaseType]:
-    """Return the type that ``BitBuffer`` uses for a bit field, only bit fields of the same type share a value."""
-    return field.type.__type__ if issubclass(field.type, (Enum, Flag)) else field.type
-
-
-def _get_bits_type(field: Field) -> type[BaseType]:
-    """Return the type that ``BitBuffer`` reads a bit field as."""
-    type_ = _get_bit_buffer_type(field)
-    return type_.__cs__.uint8 if issubclass(type_, Char) else type_
 
 
 def _get_read_type(type_: type[BaseType]) -> type[BaseType]:

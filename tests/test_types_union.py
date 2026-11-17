@@ -9,6 +9,7 @@ import pytest
 
 from dissect.cstruct import compiler
 from dissect.cstruct.cstruct import cstruct
+from dissect.cstruct.exception import DefinitionError, WriteError
 from dissect.cstruct.types import structure
 from dissect.cstruct.types.base import Array, BaseType
 from dissect.cstruct.types.structure import Field, JSONEncoder, Union, UnionProxy, asdict
@@ -352,9 +353,15 @@ def test_union_definition_dynamic(cs: cstruct, compiled: bool) -> None:
 
 def test_union_update(cs: cstruct, compiled: bool) -> None:
     cdef = """
+    struct pair {
+        uint8   x;
+        uint8   y;
+    };
+
     union test {
         uint8   a;
         uint16  b;
+        pair    c;
     };
     """
     cs.load(cdef, compiled=compiled)
@@ -369,6 +376,117 @@ def test_union_update(cs: cstruct, compiled: bool) -> None:
     obj.b = 0xFFFF
     assert obj.a == 0xFF
     assert bytes(obj) == b"\xff\xff"
+
+    # A value that can't be written leaves the union as it was
+    with pytest.raises(WriteError, match=r"^Cannot write test: "):
+        obj.a = 0x100
+    assert obj.a == 0xFF
+    assert bytes(obj) == b"\xff\xff"
+
+    # Also if a part of the value was written before the error, e.g. x of c
+    with pytest.raises(WriteError, match=r"^Cannot write test: "):
+        obj.c = cs.pair(x=1, y=0x100)
+    assert obj.b == 0xFFFF
+    assert bytes(obj) == b"\xff\xff"
+
+
+def test_union_bitfield(cs: cstruct, compiled: bool) -> None:
+    """Test that every bit field of a union starts at the first bit, and setting it keeps the other bits."""
+    cdef = """
+    enum Kind : uint8 {
+        X = 3
+    };
+
+    union test {
+        int8    a : 4;
+        uint8   b;
+        Kind    c : 2;
+        int8    d : 8;
+    };
+
+    union wide {
+        uint16  a : 4;
+        uint8   b;
+    };
+
+    union same {
+        uint16  a : 4;
+        uint16  b;
+    };
+
+    union bits {
+        int16   a : 4;
+        int16   b : 16;
+    };
+
+    union nested {
+        struct {
+            uint8   x : 4;
+        } s;
+        uint8   b;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, False)
+
+    obj = cs.test(b"\x9e")
+    assert obj.a == -2
+    assert obj.b == 0x9E
+    assert obj.c == 2
+    assert obj.d == -98
+    assert bytes(obj) == b"\x9e"
+
+    obj.a = -1
+    assert obj.b == 0x9F
+    assert obj.c is cs.Kind.X
+    assert bytes(obj) == b"\x9f"
+
+    obj.a = None
+    assert bytes(obj) == b"\x90"
+
+    with pytest.raises(WriteError, match=r"^Cannot write test: Value 8 doesn't fit in a signed 4-bit field$"):
+        obj.a = 8
+    assert obj.a == 0
+    assert bytes(obj) == b"\x90"
+
+    # A bit field of the full width has no other bits to keep
+    obj.d = -1
+    assert obj.b == 0xFF
+    assert bytes(obj) == b"\xff"
+
+    # The largest field is a bit field, the bits of b next to it are written too
+    assert bytes(cs.wide()) == b"\x00\x00"
+
+    obj = cs.wide(b=0xFF)
+    obj.a = 2
+    assert bytes(obj) == b"\xf2\x00"
+
+    # In another byte order, the value of the bit field is kept
+    assert cs.wide.dumps(obj, endian=">") == b"\x20\x0f"
+
+    # Unless another field has the same size, its value is kept instead
+    assert cs.same.dumps(cs.same(b=0x1234), endian=">") == b"\x12\x34"
+
+    # Or the widest bit field of the same size
+    assert cs.bits.dumps(cs.bits(b=-2), endian=">") == b"\xff\xfe"
+
+    # A structure might not hold all bits either
+    obj = cs.nested(b"\x00")
+    obj.b = 0xFF
+    assert bytes(obj) == b"\xff"
+
+    cs.endian = ">"
+    obj = cs.wide(b=0xFF)
+    obj.a = 2
+    assert obj.b == 0x2F
+    assert bytes(obj) == b"\x2f\x00"
+
+    with pytest.raises(DefinitionError, match=r"(?m)^line 1: Width of bit field a exceeds its type$"):
+        cs.load("union too_wide { uint8 a : 9; };", compiled=compiled)
+
+    with pytest.raises(DefinitionError, match=r"(?m)^line 1: Bit fields of type float are unsupported$"):
+        cs.load("union unsupported { float a : 4; };", compiled=compiled)
 
 
 def test_union_nested_update(cs: cstruct) -> None:
