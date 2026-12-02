@@ -249,7 +249,7 @@ def test_union_definition(cs: cstruct, compiled: bool) -> None:
 
     assert obj.a == 0x676D6F7A
     assert obj.b == b"zomgbeef"
-    assert list(obj.__dict__) == ["a", "b", "__dynamic_sizes__", "_buf", "_endian"]
+    assert list(obj.__dict__) == ["a", "b", "__dynamic_sizes__", "__buf__", "__endian__"]
 
     assert bytes(obj) == buf
     assert bytes(cs.test()) == b"\x00\x00\x00\x00\x00\x00\x00\x00"
@@ -848,8 +848,8 @@ def test_compiled_union_source(cs: cstruct) -> None:
         _object0.__dynamic_sizes__ = {}
         _object_setattr(obj, 'd', _object0)
         _object_setattr(obj, '__dynamic_sizes__', {})
-        _object_setattr(obj, '_buf', buf)
-        _object_setattr(obj, '_endian', endian)
+        _object_setattr(obj, '__buf__', buf)
+        _object_setattr(obj, '__endian__', endian)
         _nested0 = _getattr(obj, 'd')
         _object_setattr(obj, 'd', _UnionProxy(obj, 'd', _nested0))
         return obj

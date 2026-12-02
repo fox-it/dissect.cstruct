@@ -705,8 +705,8 @@ class _ReadSourceGenerator(_SourceGenerator):
             lines.extend(member_lines)
 
         lines.append(f"_object_setattr({var}, '__dynamic_sizes__', {{}})")
-        lines.append(f"_object_setattr({var}, '_buf', {data})")
-        lines.append(f"_object_setattr({var}, '_endian', endian)")
+        lines.append(f"_object_setattr({var}, '__buf__', {data})")
+        lines.append(f"_object_setattr({var}, '__endian__', endian)")
         self._proxify(var, var, fields, lines)
 
     def _proxify(self, union: str, var: str, fields: list[Field], lines: list[str], attr: str | None = None) -> None:
@@ -1052,7 +1052,7 @@ class _WriteSourceGenerator(_SourceGenerator):
             if issubclass(field.type, Structure):
                 self._witness(field.type)
 
-        self._pack_fields([type_._write_field()], var, pack, proxied=True)
+        self._pack_fields([type_.__write_field__], var, pack, proxied=True)
 
     def _pack_field(self, field: Field, value: str, count: int, char: str, pack: _Pack) -> None:
         """Generate the code for checking and packing a field."""
@@ -1204,7 +1204,7 @@ def _can_pack(type_: type[BaseType]) -> bool:
     if issubclass(type_, Structure):
         kind = _inline_kind(type_)
         if kind == "U":
-            field = type_._write_field()
+            field = type_.__write_field__
             return field is not None and bool(field.type.__size__) and _can_pack(field.type)
         return kind == "S" and all(_can_pack(field.type) for field in type_.__fields__)
 

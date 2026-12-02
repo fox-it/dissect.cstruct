@@ -37,7 +37,7 @@ from dissect.cstruct.types.wchar import Wchar
 from dissect.cstruct.util import ENDIANNESS_TO_BYTEORDER_MAP
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Generator, Iterator, Mapping
     from types import FunctionType
 
     from typing_extensions import Self
@@ -173,6 +173,7 @@ class StructureMetaType(MetaType):
 
         if issubclass(cls, UnionMetaType) or isinstance(cls, UnionMetaType):
             classdict["__init__"] = _generate_union__init__(raw_lookup.values())
+            classdict["__write_field__"] = _write_field(fields)
             # Not a great way to do this but it works for now
             classdict["__eq__"] = Union.__eq__
         else:
@@ -187,8 +188,6 @@ class StructureMetaType(MetaType):
             size, alignment = cls._calculate_size_and_offsets(cls, fields, align)
         else:
             size, alignment = cls._calculate_size_and_offsets(fields, align)
-
-        # TODO: generate cached_property for lazy reading
 
         classdict["__size__"] = size
         classdict["__alignment__"] = alignment
@@ -400,7 +399,7 @@ class StructureMetaType(MetaType):
             cls.commit()
 
     @contextmanager
-    def start_update(cls) -> Iterator[None]:
+    def start_update(cls) -> Generator[None]:
         try:
             cls.__updating__ = True
             yield
@@ -616,14 +615,17 @@ class StructureValuesProxy(MutableMapping):
 class UnionMetaType(StructureMetaType):
     """Base metaclass for cstruct union type classes."""
 
+    __write_field__: Field | None
+    """The field that this union is written by."""
+
     def __call__(cls, /, *args, **kwargs) -> Self:  # type: ignore
         obj: Union = super().__call__(*args, **kwargs)
 
-        if not hasattr(obj, "_buf"):
-            # If we don't have a _buf attribute, we haven't read from a stream and are initializing with values
+        if not hasattr(obj, "__buf__"):
+            # If we don't have a __buf__ attribute, we haven't read from a stream and are initializing with values
             # Set default internal attributes
-            object.__setattr__(obj, "_buf", None)
-            object.__setattr__(obj, "_endian", cls.__cs__.endian)
+            object.__setattr__(obj, "__buf__", None)
+            object.__setattr__(obj, "__endian__", cls.__cs__.endian)
 
         # Calling with non-stream args or kwargs means we are initializing with values
         if (args and not (len(args) == 1 and (hasattr(args[0], "read") or _is_buffer_type(args[0])))) or kwargs:
@@ -718,8 +720,8 @@ class UnionMetaType(StructureMetaType):
             obj: Union = object.__new__(cls)
             obj.__dict__.update(result)
             object.__setattr__(obj, "__dynamic_sizes__", sizes)
-            object.__setattr__(obj, "_buf", buf)
-            object.__setattr__(obj, "_endian", endian)
+            object.__setattr__(obj, "__buf__", buf)
+            object.__setattr__(obj, "__endian__", endian)
             obj._proxify()
             return obj
         else:
@@ -734,8 +736,8 @@ class UnionMetaType(StructureMetaType):
         # and initialization from a stream read
         obj: Union = type.__call__(cls, **result)
         object.__setattr__(obj, "__dynamic_sizes__", sizes)
-        object.__setattr__(obj, "_buf", buf)
-        object.__setattr__(obj, "_endian", endian)
+        object.__setattr__(obj, "__buf__", buf)
+        object.__setattr__(obj, "__endian__", endian)
 
         if cls.__size__ is not None:
             obj._update()
@@ -745,25 +747,6 @@ class UnionMetaType(StructureMetaType):
 
         return obj
 
-    def _write_field(cls) -> Field | None:
-        """Return the field to write a union by.
-
-        This is its largest field. Of fields of the same size, it's preferably one that holds all bits, which a bit
-        field or a structure might not, e.g. b of ``union { struct { uint8 x : 4; } s; uint8 b; }``. Then a structure
-        before a bit field, the widest bit field, and a named field before an anonymous structure.
-        """
-        return max(
-            cls.__fields__,
-            key=lambda e: (
-                e.type.__size__ or 0,
-                not e.bits,
-                not issubclass(e.type, Structure),
-                e.bits or 0,
-                e.name is not None,
-            ),
-            default=None,
-        )
-
     def _write(cls, stream: BinaryIO, data: Union, *, endian: Endianness) -> int:
         if cls.__dynamic__:
             raise NotImplementedError("Writing dynamic unions is not yet supported")
@@ -771,10 +754,10 @@ class UnionMetaType(StructureMetaType):
         offset = stream.tell()
         expected_offset = offset + len(cls)
 
-        if (field := cls._write_field()) is not None:
+        if (field := cls.__write_field__) is not None:
             value = getattr(data, field._name)
             if field.bits:
-                _write_union_bits(stream, field, value, data._buf or bytes(len(cls)), data._endian, endian)
+                _write_union_bits(stream, field, value, data.__buf__ or bytes(len(cls)), data.__endian__, endian)
             else:
                 field.type._write(stream, value, endian=endian)
 
@@ -788,8 +771,8 @@ class UnionMetaType(StructureMetaType):
 class Union(Structure, metaclass=UnionMetaType):
     """Base class for cstruct union type classes."""
 
-    _buf: bytes
-    _endian: Endianness
+    __buf__: bytes
+    __endian__: Endianness
 
     def __eq__(self, other: object) -> bool:
         return self.__class__ is other.__class__ and bytes(self) == bytes(other)
@@ -804,7 +787,7 @@ class Union(Structure, metaclass=UnionMetaType):
             self._rebuild(attr)
 
     def _rebuild(self, attr: str) -> None:
-        if (cur_buf := getattr(self, "_buf", None)) is None:
+        if (cur_buf := getattr(self, "__buf__", None)) is None:
             cur_buf = b"\x00" * self.__class__.__size__
 
         buf = io.BytesIO(cur_buf)
@@ -820,9 +803,9 @@ class Union(Structure, metaclass=UnionMetaType):
         new_buf = cur_buf
         try:
             if field.bits:
-                _write_union_bits(buf, field, value, cur_buf[offset:], self._endian, self._endian)
+                _write_union_bits(buf, field, value, cur_buf[offset:], self.__endian__, self.__endian__)
             else:
-                field_type._write(buf, value, endian=self._endian)
+                field_type._write(buf, value, endian=self.__endian__)
             new_buf = buf.getvalue()
         except Error:
             raise
@@ -830,14 +813,14 @@ class Union(Structure, metaclass=UnionMetaType):
             raise WriteError(f"Cannot write {self.__class__.__name__}: {e}") from e
         finally:
             # The fields are read back from the bytes also if writing fails, e.g. b stays 0 after u.b = 300
-            object.__setattr__(self, "_buf", new_buf)
+            object.__setattr__(self, "__buf__", new_buf)
             self._update()
 
             # (Re-)proxify all values
             self._proxify()
 
     def _update(self) -> None:
-        result, sizes = self.__class__._read_fields(io.BytesIO(self._buf), endian=self._endian)
+        result, sizes = self.__class__._read_fields(io.BytesIO(self.__buf__), endian=self.__endian__)
         self.__dict__.update(result)
         object.__setattr__(self, "__dynamic_sizes__", sizes)
 
@@ -1192,6 +1175,26 @@ def _generate_union__init__(fields: list[Field]) -> FunctionType:
         ),
         template.__globals__ | _generate__init__globals(fields),
         argdefs=template.__defaults__,
+    )
+
+
+def _write_field(fields: list[Field]) -> Field | None:
+    """Return the field to write a union with the given fields by.
+
+    This is its largest field. Of fields of the same size, it's preferably one that holds all bits, which a bit field or
+    a structure might not, e.g. b of ``union { struct { uint8 x : 4; } s; uint8 b; }``. Then a structure before a bit
+    field, the widest bit field, and a named field before an anonymous structure.
+    """
+    return max(
+        fields,
+        key=lambda e: (
+            e.type.__size__ or 0,
+            not e.bits,
+            not issubclass(e.type, Structure),
+            e.bits or 0,
+            e.name is not None,
+        ),
+        default=None,
     )
 
 
