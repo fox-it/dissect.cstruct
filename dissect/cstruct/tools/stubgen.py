@@ -178,7 +178,9 @@ def generate_structure_stub(
 
             result.append(textwrap.indent(inline_stub, prefix=indent))
 
-        type_hint = generate_typehint(field.type, "" if inlined else f"{cs_prefix}", module_prefix)
+        # Character bit fields are integers, e.g. uint8 for char c : 4
+        type_ = field.bits_type if field.bits and issubclass(field.type, (types.Char, types.Wchar)) else field.type
+        type_hint = generate_typehint(type_, "" if inlined else f"{cs_prefix}", module_prefix)
         result.append(f"    {field_name}: {type_hint}")
 
         args.append(f"{field_name}: {type_hint} | None = ...")

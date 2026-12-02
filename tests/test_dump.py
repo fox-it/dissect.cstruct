@@ -340,8 +340,8 @@ def test_dumpstruct_anonymous_union(cs: cstruct, compiled: bool) -> None:
 
 
 def test_dumpstruct_dict_bitfields(cs: cstruct, compiled: bool) -> None:
-    """Verify that bitfields share the offset and size of their storage unit, and start a new one when it's full or
-    after a regular field.
+    """Verify that bitfields share the offset and size of their storage unit, also with another type of the same size,
+    and start a new one when it's full, doesn't have enough bits left or after a regular field.
     """
     cdef = """
     struct Multi {
@@ -351,19 +351,21 @@ def test_dumpstruct_dict_bitfields(cs: cstruct, compiled: bool) -> None:
         uint8 c : 4;
         uint8 d : 4;
         uint8 e : 4;
+        int8 f : 4;
+        uint8 g : 6;
         uint8 gap2;
-        uint8 f : 4;
+        uint8 h : 4;
     };
     """
     cs.load(cdef, compiled=compiled)
 
     assert verify_compiled(cs.Multi, compiled)
 
-    buf = b"\x03\x00\x00\x00\xff\xff\x35\x07\xaa\x09"
+    buf = b"\x03\x00\x00\x00\xff\xff\x35\xf7\x2a\xaa\x09"
     result = dumpstruct(cs.Multi, buf, output="dict")
 
     assert result == {
-        "bytes": "03000000ffff3507aa09",
+        "bytes": "03000000ffff35f72aaa09",
         "type": "Multi",
         "kind": "struct",
         "fields": [
@@ -373,10 +375,43 @@ def test_dumpstruct_dict_bitfields(cs: cstruct, compiled: bool) -> None:
             {"name": "c", "type": "uint8", "offset": 6, "size": 1, "bits": 4, "display": "0x5"},
             {"name": "d", "type": "uint8", "offset": 6, "size": 1, "bits": 4, "display": "0x3"},
             {"name": "e", "type": "uint8", "offset": 7, "size": 1, "bits": 4, "display": "0x7"},
-            {"name": "gap2", "type": "uint8", "offset": 8, "size": 1, "display": "0xaa"},
-            {"name": "f", "type": "uint8", "offset": 9, "size": 1, "bits": 4, "display": "0x9"},
+            {"name": "f", "type": "int8", "offset": 7, "size": 1, "bits": 4, "display": "-0x1"},
+            {"name": "g", "type": "uint8", "offset": 8, "size": 1, "bits": 6, "display": "0x2a"},
+            {"name": "gap2", "type": "uint8", "offset": 9, "size": 1, "display": "0xaa"},
+            {"name": "h", "type": "uint8", "offset": 10, "size": 1, "bits": 4, "display": "0x9"},
         ],
     }
+
+
+def test_dumpstruct_dict_bitfields_offset(cs: cstruct, compiled: bool) -> None:
+    """Verify that a bit field with its own offset starts a new storage unit, and that a bit field that shares a unit
+    isn't aligned again.
+    """
+    cdef = """
+    struct test {
+        uint8   n;
+        uint8   a[n];
+        uint24  b : 4;
+        uint24  c : 4;
+        uint8   d : 4;
+    };
+    """
+    cs.load(cdef, compiled=compiled, align=True)
+    cs.test.add_field("e", cs.uint8, bits=4, offset=9)
+
+    assert verify_compiled(cs.test, compiled)
+
+    buf = b"\x01\x01\x00\x00\x21\x00\x00\x03\x00\x05"
+    result = dumpstruct(cs.test, buf, output="dict")
+
+    assert [(field["name"], field["offset"], field["size"]) for field in result["fields"]] == [
+        ("n", 0, 1),
+        ("a[n]", 1, 1),
+        ("b", 4, 3),
+        ("c", 4, 3),
+        ("d", 7, 1),
+        ("e", 9, 1),
+    ]
 
 
 def test_dumpstruct_invalid_args(cs: cstruct, compiled: bool) -> None:

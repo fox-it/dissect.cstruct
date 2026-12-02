@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import io
 import re
+import sys
 
 import pytest
 
 from dissect.cstruct.cstruct import cstruct
-from dissect.cstruct.exception import DefinitionError
+from dissect.cstruct.exception import DefinitionError, WriteError
 from tests.util import source_lines, verify_compiled
 
 
@@ -148,6 +149,7 @@ def test_bitfield_be(cs: cstruct, compiled: bool) -> None:
 
 
 def test_bitfield_straddle(cs: cstruct, compiled: bool) -> None:
+    """Test that a bit field that doesn't fit in the bits left of a value starts a new one."""
     cdef = """
     struct test {
         uint16  a:12;
@@ -159,16 +161,37 @@ def test_bitfield_straddle(cs: cstruct, compiled: bool) -> None:
         uint32  g;
     };
     """
+    cs.load(cdef, compiled=compiled)
 
-    with pytest.raises(DefinitionError, match=r"(?m)^line 2: Straddled bit fields are unsupported$"):
-        cs.load(cdef, compiled=compiled)
+    assert verify_compiled(cs.test, compiled)
+    assert len(cs.test) == 16
+
+    buf = b"\xbc\x0a\xef\x0d\x12\x00\x90\x78\x56\x34\x15\x00\x44\x33\x22\x11"
+    obj = cs.test(buf)
+
+    assert obj.a == 0xABC
+    assert obj.b == 0xDEF
+    assert obj.c == 0x12
+    assert obj.d == 0x34567890
+    assert obj.e == 1
+    assert obj.f == 5
+    assert obj.g == 0x11223344
+    assert bytes(obj) == buf
+
+    with pytest.raises(DefinitionError, match=r"(?m)^line 1: Width of bit field a exceeds its type$"):
+        cs.load("struct wide { uint8 a : 9; };", compiled=compiled)
+
+    with pytest.raises(DefinitionError, match=r"(?m)^line 1: Width of bit field a is zero or negative$"):
+        cs.load("struct empty { uint8 a : 0; };", compiled=compiled)
+
+    with pytest.raises(DefinitionError, match=r"^Width of bit field h is zero or negative$"):
+        cs.test.add_field("h", cs.int8, bits=-1)
 
 
 @pytest.mark.parametrize(
     ("type_", "name"),
     [
         ("float", "float"),
-        ("wchar", "wchar"),
         ("uleb128", "uleb128"),
         ("uint32 *", "uint32*"),
         ("inner", "inner"),
@@ -223,6 +246,90 @@ def test_bitfield_write(cs: cstruct, compiled: bool, endian: str, expected: byte
     assert bytes(obj) == expected
 
 
+def test_bitfield_signed(cs: cstruct, compiled: bool) -> None:
+    """Test that bit fields of signed types are read and written in two's complement."""
+    cdef = """
+    struct test {
+        int8    a : 4;
+        int8    b : 4;
+        int16   c : 3;
+        int16   d : 13;
+        int24   e : 4;
+    };
+
+    enum Sign : int8 {
+        MINUS = -1
+    };
+
+    struct signed_enum {
+        Sign    a : 4;
+        Sign    b : 4;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    buf = b"\x78\xfc\xff\x0f\x00\x00"
+    obj = cs.test(buf)
+
+    assert obj.a == -8
+    assert obj.b == 7
+    assert obj.c == -4
+    assert obj.d == -1
+    assert obj.e == -1
+    assert bytes(obj) == buf
+
+    obj = cs.test(a=-1, b=0, c=3, d=-4096, e=7)
+    assert bytes(obj) == b"\x0f\x03\x80\x07\x00\x00"
+
+    buf = cs.test.dumps(obj, endian=">")
+    assert buf == b"\xf0\x70\x00\x70\x00\x00"
+    assert cs.test(buf, endian=">") == obj
+
+    # Enum members are looked up by the sign extended value
+    obj = cs.signed_enum(b"\xf7")
+    assert obj.a == 7
+    assert obj.b is cs.Sign.MINUS
+    assert bytes(obj) == b"\xf7"
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ({"a": 16}, "Value 16 doesn't fit in an unsigned 4-bit field"),
+        ({"a": -1}, "Value -1 doesn't fit in an unsigned 4-bit field"),
+        ({"c": 8}, "Value 8 doesn't fit in a signed 4-bit field"),
+        ({"c": -9}, "Value -9 doesn't fit in a signed 4-bit field"),
+        ({"e": 16}, "Value 16 doesn't fit in an unsigned 4-bit field"),
+    ],
+)
+def test_bitfield_write_out_of_range(cs: cstruct, compiled: bool, values: dict[str, int], message: str) -> None:
+    """Test that a value that doesn't fit in its bit field can't be written, instead of changing the next field."""
+    cdef = """
+    enum Kind : uint8 {
+        A = 16
+    };
+
+    struct test {
+        uint8   a : 4;
+        uint8   b : 4;
+        int8    c : 4;
+        int8    d : 4;
+        Kind    e : 4;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    with pytest.raises(WriteError, match=f"^Cannot write test: {message}$"):
+        bytes(cs.test(**values))
+
+    with pytest.raises(WriteError, match=f"^Cannot write test: {message}$"):
+        cs.test.write(io.BytesIO(), cs.test(**values))
+
+
 def test_bitfield_with_enum_or_flag(cs: cstruct, compiled: bool) -> None:
     cdef = """
     flag Flag8 : uint8 {
@@ -257,8 +364,10 @@ def test_bitfield_with_enum_or_flag(cs: cstruct, compiled: bool) -> None:
 
     assert bytes(obj) == buf
 
-    # Plain integers are written like flag members
-    assert bytes(cs.test(a=1, b=1, c=3, d=3)) == buf
+    # Plain integers are written like flag members, and become members when they're created
+    obj = cs.test(a=1, b=1, c=3, d=3)
+    assert type(obj.c) is cs.Flag16
+    assert bytes(obj) == buf
 
 
 def test_bitfield_char(cs: cstruct, compiled: bool) -> None:
@@ -287,6 +396,33 @@ def test_bitfield_char(cs: cstruct, compiled: bool) -> None:
     # Character bit fields are also integers when they're created
     assert type(cs.test(c=0xFF).c) is cs.uint8
     assert bytes(cs.test()) == b"\x00" * 7
+
+    # The default of a character bit field is the integer 0
+    obj.c = None
+    assert bytes(obj) == b"\x12\x00\x00i420"
+
+
+def test_bitfield_wchar(cs: cstruct, compiled: bool) -> None:
+    """Test that ``wchar`` bit fields are read and written as ``uint16``, like ``char`` bit fields as ``uint8``."""
+    cdef = """
+    struct test {
+        wchar   a : 4;
+        wchar   b : 12;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    buf = b"\x21\x43"
+    obj = cs.test(buf)
+
+    assert obj.a == 1
+    assert obj.b == 0x432
+    assert bytes(obj) == buf
+
+    assert type(cs.test(a=1).a) is cs.uint16
+    assert bytes(cs.test()) == b"\x00\x00"
 
 
 def test_bitfield_dynamic(cs: cstruct, compiled: bool) -> None:
@@ -355,13 +491,13 @@ def test_compiled_bits(endian: str) -> None:
     interpreted = cstruct().load(cdef, compiled=False)
 
     def values(obj: object) -> list:
-        # The interpreted version returns bit fields as plain integers, so only compare the values
-        return [getattr(value, "value", value) for value in obj.__dict__.values()]
+        # The types of two cstruct instances are different classes, so compare their names and the values
+        return [(type(value).__name__, getattr(value, "value", value)) for value in obj.__dict__.values()]
 
     # Character bit fields are inlined, they're read and returned as the uint8 type that the last field also uses
     lines = source_lines(compiled.charbits)
-    assert [line for line in lines if line.startswith(("_bit_buffer = ", "buf = ", "_value"))] == [
-        "_bit_buffer = _type0._read(stream, endian=endian)",
+    assert [line for line in lines if line.startswith(("_bit_unit = ", "buf = ", "_value"))] == [
+        "_bit_unit = _type0._read(stream, endian=endian)",
         "_value0 = _type_call(_type0, _bit_value)",
         "_value1 = _type_call(_type0, _bit_value)",
         "buf = stream.read(1)",
@@ -398,6 +534,16 @@ def test_bitfield_after_dynamic_field(cs: cstruct, compiled: bool) -> None:
         uint16 d : 4;
         uint8  e;
     };
+
+    struct test_fit {
+        uint8  n;
+        uint8  a[n];
+        uint8  b : 4;
+        int8   c : 2;
+        uint8  d : 6;
+        uint16 f : 4;
+        uint8  e;
+    };
     """
     cs.load(cdef, compiled=compiled)
 
@@ -410,17 +556,31 @@ def test_bitfield_after_dynamic_field(cs: cstruct, compiled: bool) -> None:
     assert obj.d == 3
     assert bytes(obj) == buf
 
-    # Different types don't share a value of the bit buffer
+    # Types of different sizes don't share a value of the bit buffer
     assert bytes(cs.test_types(n=1, a=[2], b=3, c=4, d=5, e=6)) == b"\x01\x02\x03\x54\x00\x06"
 
+    # Types of the same size share a value, unless the field doesn't fit in the bits that are left
+    buf = b"\x02\x01\x02\x33\x2a\x05\x00\x06"
+    obj = cs.test_fit(buf)
 
-def test_bitfield_char_and_uint8(cs: cstruct, compiled: bool) -> None:
-    """Test that ``char`` and ``uint8`` bit fields don't share a value, even though both are read as ``uint8``."""
+    assert obj.a == [1, 2]
+    assert obj.b == 3
+    assert obj.c == -1
+    assert obj.d == 0x2A
+    assert obj.f == 5
+    assert obj.e == 6
+    assert bytes(obj) == buf
+
+
+def test_bitfield_same_size(cs: cstruct, compiled: bool) -> None:
+    """Test that bit fields of different types with the same size share a value, like in C."""
     cdef = """
     struct test {
-        char a : 4;
-        uint8 b : 4;
-        uint8 c;
+        char    a : 4;
+        int8    b : 4;
+        int8    c : 4;
+        uint8   d : 4;
+        uint8   e;
     };
     """
     cs.load(cdef, compiled=compiled)
@@ -428,11 +588,62 @@ def test_bitfield_char_and_uint8(cs: cstruct, compiled: bool) -> None:
     assert verify_compiled(cs.test, compiled)
     assert len(cs.test) == 3
 
-    # Different types don't share a value of the bit buffer, also if one is read as the other
-    obj = cs.test(b"\x01\x02\x03")
+    # The bits of each field are signed by its own type
+    buf = b"\xe1\x3f\x05"
+    obj = cs.test(buf)
+    assert obj.a == 1
+    assert obj.b == -2
+    assert obj.c == -1
+    assert obj.d == 3
+    assert obj.e == 5
+    assert bytes(obj) == buf
+
+    assert bytes(cs.test(a=1, b=-2, c=-1, d=3, e=5)) == buf
+
+
+def test_bitfield_offset(cs: cstruct, compiled: bool) -> None:
+    """Test that a bit field with its own offset starts a new value at that offset."""
+    cdef = """
+    struct test {
+        uint16  a : 4;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+    cs.test.add_field("b", cs.uint16, bits=4, offset=8)
+
+    assert verify_compiled(cs.test, compiled)
+    assert hasattr(cs.test._write, "__source__") == compiled
+    assert len(cs.test) == 10
+
+    buf = b"\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00"
+    obj = cs.test(buf)
+
     assert obj.a == 1
     assert obj.b == 2
-    assert obj.c == 3
+    assert bytes(obj) == buf
+
+
+@pytest.mark.parametrize("endian", ["@", "="])
+def test_bitfield_native_endian(cs: cstruct, compiled: bool, endian: str) -> None:
+    """Test that bit fields of native endianness use the byte order of the system, like integers do."""
+    cdef = """
+    struct test {
+        uint8   a : 4;
+        uint8   b : 4;
+        uint16  c : 4;
+        uint16  d : 12;
+        uint16  e;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    buf = b"\x21\x43\x65\x01\x00"
+    obj = cs.test(buf, endian=endian)
+
+    assert obj == cs.test(buf, endian="<" if sys.byteorder == "little" else ">")
+    assert cs.test.dumps(obj, endian=endian) == buf
 
 
 def test_bitfield_in_nested_struct_write(cs: cstruct, compiled: bool) -> None:

@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Setting the `endian` attribute of a `cstruct` instance accepts the same values as the `endian` argument, e.g. `cs.endian = "big"`, and raises a `ValueError` for an invalid value.
 - Rename `_sizes` property of `Structure` to `__sizes__`.
 - Rename `_values` property of `Structure` to `__values__`.
+- Rename `_buf` and `_endian` attributes of `Union` to `__buf__` and `__endian__`.
 - Rename the `signed` attribute of integer and LEB128 types to `__signed__`, like the other attributes of types. The `signed` property is deprecated.
 - Added `load` argument to `cstruct` class, allowing direct initialization with a definition (i.e. `cstruct(cdef)` instead of `cstruct().load(cdef)`. Other arguments to `cstruct` are now keyword only.
 - Replace `compiler.compile` and the `Compiler` class with `compiler.compile_structure`.
@@ -60,10 +61,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Values that are given when a structure or union is created are converted to the types of their fields, like the type does. E.g. in `struct test { uint16 values[2]; }`, `cs.test(values=[1, 2]).values` is a `uint16[2]` and `cs.test(values=b"\x01\x00\x02\x00").values` is `[1, 2]`.
   - More bytes than a field needs raise a `ValueError`, e.g. `cs.test(values=b"\x01\x00\x02\x00\x03\x00")`.
   - Values that are set as attributes aren't converted, e.g. `cs.test().values = [1, 2]`. For performance reasons this is impractical.
+- Bit fields of signed types are read and written in two's complement, e.g. `int8 a:4` reads `0xf` as `-1`.
+- Bit fields are laid out like MSVC does. Bit fields of types with the same size share a storage unit, e.g. `int8 a:4; uint8 b:4;` takes one byte instead of two, and `uint8 a:4; uint8 b:6;` takes two bytes instead of raising a `DefinitionError`.
 
 ### Deprecated
 
 - `obj.dumps()` and `obj.write(fh)` on instances. Use `cls.dumps(obj)` and `cls.write(fh, obj)` instead.
+- `BitBuffer`. Structures and unions read and write their bit fields themselves.
 
 ### Fixed
 
@@ -79,11 +83,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A plain integer can be written to an enum or flag field, including a bit field.
 - `dumpstruct` shows the fields of a structure in a union in a union, instead of only its `repr`.
 - Writing a value that doesn't fit in its bit field raises a `WriteError`, instead of changing the fields next to it.
-- Bit fields of a type that isn't an integer, `char`, enum or flag raise a `DefinitionError` when they're defined, instead of an error or wrong bytes when they're read or written.
+- Bit fields of native endianness (`@` and `=`) use the byte order of the system, like integers do.
+- Bit fields of a type that isn't an integer, `char`, `wchar`, enum or flag raise a `DefinitionError` when they're defined, instead of an error or wrong bytes when they're read or written.
 - An `Expression` is parsed when it's created. An invalid array size that refers to a field, e.g. `char a[n +]`, raises a `ParserError` during `load`, instead of an `ExpressionParserError` on every read.
 - `offsetof` gives the offsets of C for the fields of a union and the fields of an anonymous nested structure or union, instead of an error or the offset in the nested type.
+- `offsetof` of a bit field raises an error, like in C, instead of the offset of its storage unit for some bit fields.
 - An empty expression raises "not enough operands" instead of "too many operands".
 - Writing an array with a fixed number of entries of a dynamic size, e.g. `uleb128 a[4]` or an array of structures with a dynamic size, pads it to its number of entries or raises a `WriteError` if it's too long, instead of writing as many entries as the value has.
+- Bit fields of a union are read and written in the first bits of the union, e.g. `union { int8 a:4; uint8 b; }` reads `0x9e` as `a = -2` instead of `-98`.
 
 ## [4.5] - 20-05-2025
 

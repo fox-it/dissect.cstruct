@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, BinaryIO
 
 from dissect.cstruct.exception import DefinitionError
@@ -9,9 +10,17 @@ if TYPE_CHECKING:
 
 
 class BitBuffer:
-    """Implements a bit buffer that can read and write bit fields."""
+    """Implements a bit buffer that can read and write bit fields.
+
+    Deprecated.
+    """
 
     def __init__(self, stream: BinaryIO, *, endian: str):
+        warnings.warn(
+            "The 'BitBuffer' class is deprecated.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         self.stream = stream
         self.endian = endian
 

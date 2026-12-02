@@ -264,7 +264,7 @@ assert b.c == b"deadbeef"
 ```
 
 ### Parse bit fields
-Bit fields are supported as part of structures. They are properly aligned to their boundaries.
+Bit fields are supported as part of structures and unions. They are properly aligned to their boundaries.
 
 ```python
 from dissect.cstruct import cstruct
@@ -290,6 +290,10 @@ assert a.d == 0b11
 assert a.e == 0b111
 assert bytes(a) == d
 ```
+
+Bit fields of signed types are read and written in two's complement, e.g. `int8 a:4` reads `0xf` as `-1`.
+
+Bit fields are laid out like MSVC does. A bit field shares the storage unit of the bit field before it if both types have the same size and the unit has enough bits left, e.g. `int8 a:4; uint8 b:4;` takes one byte. Otherwise, it starts a new storage unit, e.g. `uint8 a:4; uint8 b:6;` takes two bytes.
 
 ### Enums and Flags
 The API to access enum and flag members and their values in the same way as the native Enum types in Python 3. Functionally, it's best comparable to the IntEnum or IntFlag type.

@@ -303,6 +303,44 @@ def test_align_bitfield(cs: cstruct, compiled: bool) -> None:
     assert bytes(obj) == buf
 
 
+def test_align_bitfield_odd_size(cs: cstruct, compiled: bool) -> None:
+    """Test that bit fields that share a value of a type with an odd size are only aligned once, also after a dynamic
+    field.
+    """
+    cdef = """
+    struct test {
+        uint8   n;
+        uint8   a[n];
+        uint24  b : 4;
+        uint24  c : 4;
+        uint8   d;
+    };
+
+    struct static {
+        uint24  a : 4;
+        uint24  b : 4;
+        uint8   c;
+    };
+    """
+    cs.load(cdef, compiled=compiled, align=True)
+
+    assert verify_compiled(cs.test, compiled)
+    assert verify_compiled(cs.static, compiled)
+
+    assert len(cs.static) == 4
+    assert [field.offset for field in cs.static.__fields__] == [0, None, 3]
+    assert bytes(cs.static(a=1, b=2, c=3)) == b"\x21\x00\x00\x03"
+
+    buf = b"\x01\x01\x00\x00\x21\x00\x00\x03"
+    obj = cs.test(buf)
+
+    assert obj.a == [1]
+    assert obj.b == 1
+    assert obj.c == 2
+    assert obj.d == 3
+    assert bytes(obj) == buf
+
+
 def test_align_pointer(cs: cstruct, compiled: bool) -> None:
     cdef = """
     struct test {

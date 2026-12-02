@@ -8,7 +8,6 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal
 
 from dissect.cstruct.types.base import BaseArray
-from dissect.cstruct.types.enum import EnumMetaType
 from dissect.cstruct.types.pointer import Pointer
 from dissect.cstruct.types.structure import Structure, Union, UnionProxy
 
@@ -257,16 +256,18 @@ def _describe_fields(structure: Structure, start: int | None) -> list[dict[str, 
     is_union = isinstance(structure, Union)
 
     offset = start
-    bits_type = None
+    # The offset of the current storage unit of bit fields
     bits_offset = None
-    bits_remaining = 0
 
     for field in structure.__class__.__fields__:
+        # A bit field that shares a storage unit is already aligned, e.g. f2 of uint24 f1 : 4, uint24 f2 : 4;
+        shares_bits = field.bits and field.bit_offset
+
         if field.offset is not None and start is not None:
             offset = start + field.offset
         elif is_union:
             offset = start
-        elif structure.__align__ and offset is not None:
+        elif structure.__align__ and offset is not None and not shares_bits:
             offset += -offset & (field.alignment - 1)
 
         # Of fields with a repeated name ("_"), a structure only keeps the value and size of the last one
@@ -276,29 +277,22 @@ def _describe_fields(structure: Structure, start: int | None) -> list[dict[str, 
             value, size = None, field.type.__size__
 
         if field.bits:
-            field_type = field.type.__type__ if isinstance(field.type, EnumMetaType) else field.type
-            # Like BitBuffer, start a new storage unit when the current one is full or the type changes
-            if bits_remaining == 0 or field_type != bits_type:
-                bits_type = field_type
+            if not shares_bits:
                 bits_offset = offset
-                bits_remaining = field_type.__size__ * 8
                 if offset is not None:
-                    offset += field_type.__size__
+                    offset += field.bits_type.__size__
 
-            bits_remaining -= field.bits
             nodes.append(
                 {
                     "name": field._name,
                     "type": field.type.__name__,
                     "offset": bits_offset,
-                    "size": field_type.__size__,
+                    "size": field.bits_type.__size__,
                     "bits": field.bits,
                     "display": _format_value(value),
                 }
             )
             continue
-
-        bits_type = None
 
         # Anonymous struct/union members have no name, their fields are accessed on the parent
         name = None if field.name is None else f"{field.name}{_array_dimensions(field.type)[1]}"

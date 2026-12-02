@@ -135,6 +135,7 @@ def test_offsetof(align: bool, offsets: dict[str, dict[str, int]]) -> None:
     struct s4 { uint8 x; struct { uint8 a; uint32 b; }; uint8 y; };
     struct s5 { uint8 x; union { struct { uint8 a; uint16 b; }; uint32 c; }; };
     struct dynamic { uint8 n; char d[n]; uint8 e; };
+    struct bits { uint8 x; uint16 a : 4; uint16 b : 4; union { uint8 c : 4; }; };
     """
     cs = cstruct().load(cdef, align=align)
 
@@ -151,6 +152,10 @@ def test_offsetof(align: bool, offsets: dict[str, dict[str, int]]) -> None:
 
     with pytest.raises(ValueError, match=r"^Field 'e' of structure 'dynamic' does not have a known offset$"):
         util.offsetof(cs.dynamic, "e")
+
+    for name in ("a", "b", "c"):
+        with pytest.raises(ValueError, match=rf"^Field '{name}' of structure 'bits' is a bit field$"):
+            util.offsetof(cs.bits, name)
 
 
 def test_offsetof_invalid(cs: cstruct) -> None:

@@ -278,10 +278,10 @@ def test_generate_bits_read(cs: cstruct, TestEnum: type[Enum]) -> None:
     field = Field("a", cs.int8, 2)
     code = next(read_generator(cs, [field])._generate_bits_source(field))
 
-    expected = """
-    _bit_buffer = _type0._read(stream, endian=endian)
-    if endian == "<": _bit_value = _bit_buffer & 3; _bit_buffer >>= 2
-    else: _bit_value = (_bit_buffer >> 6) & 3
+    expected = f"""
+    _bit_unit = _type0._read(stream, endian=endian)
+    _bit_value = (_bit_unit >> (0 if endian in {compiler._LITTLE_ENDIAN} else 6)) & 3
+    _bit_value = (_bit_value ^ 2) - 2
     _value0 = _type_call(_type0, _bit_value)
     """
 
@@ -290,10 +290,9 @@ def test_generate_bits_read(cs: cstruct, TestEnum: type[Enum]) -> None:
     field = Field("b", TestEnum, 2)
     code = next(read_generator(cs, [field])._generate_bits_source(field))
 
-    expected = """
-    _bit_buffer = _type0._read(stream, endian=endian)
-    if endian == "<": _bit_value = _bit_buffer & 3; _bit_buffer >>= 2
-    else: _bit_value = (_bit_buffer >> 6) & 3
+    expected = f"""
+    _bit_unit = _type0._read(stream, endian=endian)
+    _bit_value = (_bit_unit >> (0 if endian in {compiler._LITTLE_ENDIAN} else 6)) & 3
     if (_member := _type1._value2member_map_.get(_bit_value)) is None: _member = _type_call(_type1, _bit_value)
     _value0 = _member
     """
@@ -301,7 +300,7 @@ def test_generate_bits_read(cs: cstruct, TestEnum: type[Enum]) -> None:
     assert code == dedent(expected)
 
 
-@pytest.mark.parametrize("other_type", ["int8", "uint64"])
+@pytest.mark.parametrize("other_type", ["int16", "uint64"])
 def test_generate_fields_dynamic_after_bitfield(cs: cstruct, TestEnum: Enum, other_type: str) -> None:
     _type = getattr(cs, other_type)
 
@@ -315,6 +314,8 @@ def test_generate_fields_dynamic_after_bitfield(cs: cstruct, TestEnum: Enum, oth
     output = "\n".join(read_generator(cs, fields)._generate_fields_source())
 
     shift = _type.__size__ * 8 - 4
+    # The bits of a signed type are sign extended
+    sign = "\n    _bit_value = (_bit_value ^ 8) - 8" if _type.__signed__ else ""
     expected = f"""
     buf = stream.read(2)
     if len(buf) != 2: raise _EOFError(f"Read {{len(buf)}} bytes, but expected 2")
@@ -322,16 +323,14 @@ def test_generate_fields_dynamic_after_bitfield(cs: cstruct, TestEnum: Enum, oth
     _value0 = _type_call(_type0, data[0])
 
 
-    _bit_buffer = _type1._read(stream, endian=endian)
-    if endian == "<": _bit_value = _bit_buffer & 15; _bit_buffer >>= 4
-    else: _bit_value = (_bit_buffer >> 4) & 15
+    _bit_unit = _type1._read(stream, endian=endian)
+    _bit_value = (_bit_unit >> (0 if endian in {compiler._LITTLE_ENDIAN} else 4)) & 15
     if (_member := _type2._value2member_map_.get(_bit_value)) is None: _member = _type_call(_type2, _bit_value)
     _value1 = _member
 
 
-    _bit_buffer = _type3._read(stream, endian=endian)
-    if endian == "<": _bit_value = _bit_buffer & 15; _bit_buffer >>= 4
-    else: _bit_value = (_bit_buffer >> {shift}) & 15
+    _bit_unit = _type3._read(stream, endian=endian)
+    _bit_value = (_bit_unit >> (0 if endian in {compiler._LITTLE_ENDIAN} else {shift})) & 15{sign}
     _value2 = _type_call(_type3, _bit_value)
 
     stream.seek(start + 3)
@@ -348,7 +347,7 @@ def test_generate_fields_dynamic_after_bitfield(cs: cstruct, TestEnum: Enum, oth
     assert output.strip() == dedent(expected).strip()
 
 
-@pytest.mark.parametrize("other_type", ["int8", "uint64"])
+@pytest.mark.parametrize("other_type", ["int16", "uint64"])
 def test_generate_fields_dynamic_before_bitfield(cs: cstruct, TestEnum: Enum, other_type: str) -> None:
     _type = getattr(cs, other_type)
 
@@ -362,6 +361,8 @@ def test_generate_fields_dynamic_before_bitfield(cs: cstruct, TestEnum: Enum, ot
     output = "\n".join(read_generator(cs, fields)._generate_fields_source())
 
     shift = _type.__size__ * 8 - 4
+    # The bits of a signed type are sign extended
+    sign = "\n    _bit_value = (_bit_value ^ 8) - 8" if _type.__signed__ else ""
     expected = f"""
     buf = stream.read(2)
     if len(buf) != 2: raise _EOFError(f"Read {{len(buf)}} bytes, but expected 2")
@@ -369,15 +370,13 @@ def test_generate_fields_dynamic_before_bitfield(cs: cstruct, TestEnum: Enum, ot
     _value0 = _type_call(_type0, data[0])
 
 
-    _bit_buffer = _type1._read(stream, endian=endian)
-    if endian == "<": _bit_value = _bit_buffer & 15; _bit_buffer >>= 4
-    else: _bit_value = (_bit_buffer >> {shift}) & 15
+    _bit_unit = _type1._read(stream, endian=endian)
+    _bit_value = (_bit_unit >> (0 if endian in {compiler._LITTLE_ENDIAN} else {shift})) & 15{sign}
     _value1 = _type_call(_type1, _bit_value)
 
 
-    _bit_buffer = _type2._read(stream, endian=endian)
-    if endian == "<": _bit_value = _bit_buffer & 15; _bit_buffer >>= 4
-    else: _bit_value = (_bit_buffer >> 4) & 15
+    _bit_unit = _type2._read(stream, endian=endian)
+    _bit_value = (_bit_unit >> (0 if endian in {compiler._LITTLE_ENDIAN} else 4)) & 15
     if (_member := _type3._value2member_map_.get(_bit_value)) is None: _member = _type_call(_type3, _bit_value)
     _value2 = _member
 
@@ -645,11 +644,11 @@ def test_compiled_bits_offset() -> None:
 
     # The tracked offset matches the field offsets, so the fields are read without seeking
     lines = source_lines(compiled.test)
-    assert [line for line in lines if line.startswith(("_bit_buffer = ", "buf = ", "stream."))] == [
-        "_bit_buffer = _type0._read(stream, endian=endian)",
-        "_bit_buffer = _type0._read(stream, endian=endian)",
-        "_bit_buffer = _type1._read(stream, endian=endian)",
-        "_bit_buffer = _type1._read(stream, endian=endian)",
+    assert [line for line in lines if line.startswith(("_bit_unit = ", "buf = ", "stream."))] == [
+        "_bit_unit = _type0._read(stream, endian=endian)",
+        "_bit_unit = _type0._read(stream, endian=endian)",
+        "_bit_unit = _type1._read(stream, endian=endian)",
+        "_bit_unit = _type1._read(stream, endian=endian)",
         "buf = stream.read(5)",
     ]
 
@@ -784,15 +783,31 @@ def test_generate_field_write(cs: cstruct) -> None:
 
 
 def test_generate_bits_write(cs: cstruct, TestEnum: type[Enum]) -> None:
-    """Test the generated code for writing the bit fields that share a value of the bit buffer."""
-    fields = [Field("a", cs.uint8, 2), Field("b", TestEnum, 6)]
+    """Test the generated code for writing the bit fields that share a storage unit."""
+    fields = cs._make_struct("bits", [Field("a", cs.uint8, 2), Field("b", TestEnum, 6)]).__fields__
     code = next(write_generator(cs, fields)._generate_bits_source(fields))
 
-    expected = """
+    expected = f"""
     if (_value0 := data.a) is None: _value0 = _type0.__default__()
-    if (_value1 := data.b) is None: _value1 = _type1.__default__()
-    stream.write(_pack0[endian]((_value0 << 0 | _value1 << 2 if endian == '<' else _value0 << 6 | _value1 << 0)))
-    """
+    if _value0 >> 2: raise OverflowError(f"Value {{int(_value0)}} doesn't fit in an unsigned 2-bit field")
+    if (_value1 := data.b) is None: _value1 = _type0.__default__()
+    if _value1 >> 6: raise OverflowError(f"Value {{int(_value1)}} doesn't fit in an unsigned 6-bit field")
+    stream.write(_pack0[endian]((_value0 << 0 | _value1 << 2 if endian in {compiler._LITTLE_ENDIAN} else _value0 << 6 | _value1 << 0)))
+    """  # noqa: E501
+
+    assert code == dedent(expected)
+
+    # The bits of signed types are masked, and the combined value is packed in two's complement
+    fields = cs._make_struct("signed_bits", [Field("a", cs.int8, 2), Field("b", cs.int8, 6)]).__fields__
+    code = next(write_generator(cs, fields)._generate_bits_source(fields))
+
+    expected = f"""
+    if (_value0 := data.a) is None: _value0 = _type0.__default__()
+    if (_value0 + 2) >> 2: raise OverflowError(f"Value {{int(_value0)}} doesn't fit in a signed 2-bit field")
+    if (_value1 := data.b) is None: _value1 = _type0.__default__()
+    if (_value1 + 32) >> 6: raise OverflowError(f"Value {{int(_value1)}} doesn't fit in a signed 6-bit field")
+    stream.write(_pack0[endian](((((_value0 & 3) << 0 | (_value1 & 63) << 2 if endian in {compiler._LITTLE_ENDIAN} else (_value0 & 3) << 6 | (_value1 & 63) << 0) ^ 128) - 128)))
+    """  # noqa: E501
 
     assert code == dedent(expected)
 
@@ -819,7 +834,7 @@ def test_generate_structure_write(cs: cstruct) -> None:
     assert cs.test.__compiled__
     assert isinstance(cs.test.__dict__["_write"], compiler._LazyCompileWrite)
 
-    expected = """
+    expected = f"""
     def _write(cls, stream, data, *, endian):
         if cls is not _cls0 or _type2.__init__ is not _init0: return _struct_write(cls, stream, data, endian=endian)
         start = stream.tell()
@@ -839,8 +854,10 @@ def test_generate_structure_write(cs: cstruct) -> None:
 
 
         if (_value2 := data.f) is None: _value2 = _type5.__default__()
+        if _value2 >> 4: raise OverflowError(f"Value {{int(_value2)}} doesn't fit in an unsigned 4-bit field")
         if (_value3 := data.g) is None: _value3 = _type5.__default__()
-        stream.write(_pack1[endian]((_value2 << 0 | _value3 << 4 if endian == '<' else _value2 << 12 | _value3 << 0)))
+        if _value3 >> 12: raise OverflowError(f"Value {{int(_value3)}} doesn't fit in an unsigned 12-bit field")
+        stream.write(_pack1[endian]((_value2 << 0 | _value3 << 4 if endian in {compiler._LITTLE_ENDIAN} else _value2 << 12 | _value3 << 0)))
 
         return stream.tell() - start
     """  # noqa: E501
@@ -1049,25 +1066,18 @@ def test_write_not_compiled(cs: cstruct) -> None:
     struct backwards {
         uint32 a;
     };
-
-    struct bits_offset {
-        uint16 a : 4;
-    };
     """
     cs.load(cdef)
     cs.backwards.add_field("b", cs.uint8, offset=2)
-    cs.bits_offset.add_field("b", cs.uint16, bits=4, offset=8)
 
     assert not hasattr(cs.unsupported._write, "__source__")
     assert not hasattr(cs.dynamic._write, "__source__")
     assert not hasattr(cs.empty_field._write, "__source__")
     assert not hasattr(cs.backwards._write, "__source__")
-    assert not hasattr(cs.bits_offset._write, "__source__")
 
-    # Reading them is still compiled
-    for type_ in (cs.backwards, cs.bits_offset):
-        assert type_.__compiled__
-        assert hasattr(type_._read, "__source__")
+    # Reading it is still compiled
+    assert cs.backwards.__compiled__
+    assert hasattr(cs.backwards._read, "__source__")
 
 
 def test_write_after_add_field(cs: cstruct) -> None:
