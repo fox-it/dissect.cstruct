@@ -212,7 +212,7 @@ def test_wchar_array_surrogate_pair(cs: cstruct, compiled: bool) -> None:
     assert cs.wchar[4].dumps("\U0001f600") == b"\x3d\xd8\x00\xde\x00\x00\x00\x00"
     assert cs.wchar[2].dumps("\U0001f600") == b"\x3d\xd8\x00\xde"
 
-    with pytest.raises(WriteError, match="Expected static array size 1, got 2 instead"):
+    with pytest.raises(WriteError, match=r"^Cannot write wchar\[1\]: Expected static array size 1, got 2 instead\.$"):
         cs.wchar[1].dumps("\U0001f600")
 
     buf = b"\x3d\xd8\x00\xdex\x00\x00\x00\x01"
@@ -221,11 +221,11 @@ def test_wchar_array_surrogate_pair(cs: cstruct, compiled: bool) -> None:
     assert bytes(obj) == buf
 
     obj.a = "abcde"
-    with pytest.raises(WriteError, match="Expected static array size 4, got 5 instead"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.a: Expected static array size 4, got 5 instead\.$"):
         bytes(obj)
 
     obj.a = "\U0001f600\U0001f600\U0001f600"
-    with pytest.raises(WriteError, match="Expected static array size 4, got 6 instead"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.a: Expected static array size 4, got 6 instead\.$"):
         bytes(obj)
 
 
@@ -242,20 +242,20 @@ def test_wchar_write_too_long(cs: cstruct, compiled: bool) -> None:
 
     assert cs.wchar.dumps("x") == b"x\x00"
 
-    with pytest.raises(WriteError, match=r"^Expected a single character, got 2 instead\.$"):
+    with pytest.raises(WriteError, match=r"^Cannot write wchar: Expected a single character, got 2 instead\.$"):
         cs.wchar.dumps("xy")
 
     # A surrogate pair doesn't fit a single wchar
-    with pytest.raises(WriteError, match=r"^Expected a single character, got 2 instead\.$"):
+    with pytest.raises(WriteError, match=r"^Cannot write wchar: Expected a single character, got 2 instead\.$"):
         cs.wchar.dumps("\U0001f600")
 
     obj = cs.test(a=1, c=2)
     obj.b = "xy"
-    with pytest.raises(WriteError, match=r"^Expected a single character, got 2 instead\.$"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.b: Expected a single character, got 2 instead\.$"):
         bytes(obj)
 
     obj.b = "\U0001f600"
-    with pytest.raises(WriteError, match=r"^Expected a single character, got 2 instead\.$"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.b: Expected a single character, got 2 instead\.$"):
         bytes(obj)
 
 
@@ -363,7 +363,7 @@ def test_wchar_lone_surrogate_single(cs: cstruct, compiled: bool) -> None:
     assert bytes(obj) == buf
 
     # Two lone surrogates take up the same space as the surrogate pair they make up
-    with pytest.raises(WriteError, match=r"^Expected a single character, got 2 instead\.$"):
+    with pytest.raises(WriteError, match=r"^Cannot write wchar: Expected a single character, got 2 instead\.$"):
         cs.wchar.dumps("\ud83d\ude00")
 
 

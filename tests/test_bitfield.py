@@ -323,10 +323,10 @@ def test_bitfield_write_out_of_range(cs: cstruct, compiled: bool, values: dict[s
 
     assert verify_compiled(cs.test, compiled)
 
-    with pytest.raises(WriteError, match=f"^Cannot write test: {message}$"):
+    with pytest.raises(WriteError, match=rf"^Cannot write test\.{next(iter(values.keys()))}: {message}$"):
         bytes(cs.test(**values))
 
-    with pytest.raises(WriteError, match=f"^Cannot write test: {message}$"):
+    with pytest.raises(WriteError, match=rf"^Cannot write test\.{next(iter(values.keys()))}: {message}$"):
         cs.test.write(io.BytesIO(), cs.test(**values))
 
 

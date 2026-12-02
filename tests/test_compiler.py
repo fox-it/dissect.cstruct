@@ -838,28 +838,32 @@ def test_generate_structure_write(cs: cstruct) -> None:
     def _write(cls, stream, data, *, endian):
         if cls is not _cls0 or _type2.__init__ is not _init0: return _struct_write(cls, stream, data, endian=endian)
         start = stream.tell()
-
-        if not isinstance(_value0 := data.c, bytes) or len(_value0) > 2: _value0 = _field_bytes(_type1, _value0, endian)
-        if (_value1 := data.d) is None: _value1 = _type2.__default__()
         try:
-            buf = _pack0[endian](data.b, _value0, _value1.a, data.n)
-        except _struct_error:
-            buf = _pack0[endian](_or_default(data.b, _type0), _value0, _or_default(_value1.a, _type3), _or_default(data.n, _type3))
-        stream.write(buf)
+
+            if not isinstance(_value0 := data.c, bytes) or len(_value0) > 2: _value0 = _field_bytes(_type1, _value0, endian)
+            if (_value1 := data.d) is None: _value1 = _type2.__default__()
+            try:
+                buf = _pack0[endian](data.b, _value0, _value1.a, data.n)
+            except _struct_error:
+                buf = _pack0[endian](_or_default(data.b, _type0), _value0, _or_default(_value1.a, _type3), _or_default(data.n, _type3))
+            stream.write(buf)
 
 
-        _value = data.e
-        if _value is None: _value = _type4.__default__()
-        _type4._write(stream, _value, endian=endian)
+            _value = data.e
+            if _value is None: _value = _type4.__default__()
+            _type4._write(stream, _value, endian=endian)
 
 
-        if (_value2 := data.f) is None: _value2 = _type5.__default__()
-        if _value2 >> 4: raise OverflowError(f"Value {{int(_value2)}} doesn't fit in an unsigned 4-bit field")
-        if (_value3 := data.g) is None: _value3 = _type5.__default__()
-        if _value3 >> 12: raise OverflowError(f"Value {{int(_value3)}} doesn't fit in an unsigned 12-bit field")
-        stream.write(_pack1[endian]((_value2 << 0 | _value3 << 4 if endian in {compiler._LITTLE_ENDIAN} else _value2 << 12 | _value3 << 0)))
+            if (_value2 := data.f) is None: _value2 = _type5.__default__()
+            if _value2 >> 4: raise OverflowError(f"Value {{int(_value2)}} doesn't fit in an unsigned 4-bit field")
+            if (_value3 := data.g) is None: _value3 = _type5.__default__()
+            if _value3 >> 12: raise OverflowError(f"Value {{int(_value3)}} doesn't fit in an unsigned 12-bit field")
+            stream.write(_pack1[endian]((_value2 << 0 | _value3 << 4 if endian in {compiler._LITTLE_ENDIAN} else _value2 << 12 | _value3 << 0)))
 
-        return stream.tell() - start
+            return stream.tell() - start
+        except _WRITE_ERRORS:
+            _struct_write(cls, _BytesIO(), data, endian=endian)
+            raise
     """  # noqa: E501
     assert cs.test._write.__source__ == dedent(expected).strip()
     assert isinstance(cs.test.__dict__["_write"], classmethod)
@@ -913,28 +917,32 @@ def test_generate_align_write(cs: cstruct) -> None:
     def _write(cls, stream, data, *, endian):
         if cls is not _cls0: return _struct_write(cls, stream, data, endian=endian)
         start = stream.tell()
-
         try:
-            buf = _pack0[endian](data.n)
-        except _struct_error:
-            buf = _pack0[endian](_or_default(data.n, _type0))
-        stream.write(buf)
+
+            try:
+                buf = _pack0[endian](data.n)
+            except _struct_error:
+                buf = _pack0[endian](_or_default(data.n, _type0))
+            stream.write(buf)
 
 
-        _value = data.a
-        if _value is None: _value = _type1.__default__()
-        _type1._write(stream, _value, endian=endian)
+            _value = data.a
+            if _value is None: _value = _type1.__default__()
+            _type1._write(stream, _value, endian=endian)
 
-        stream.write(b"\x00" * (-stream.tell() & (4 - 1)))
+            stream.write(b"\x00" * (-stream.tell() & (4 - 1)))
 
-        try:
-            buf = _pack1[endian](data.b)
-        except _struct_error:
-            buf = _pack1[endian](_or_default(data.b, _type2))
-        stream.write(buf)
+            try:
+                buf = _pack1[endian](data.b)
+            except _struct_error:
+                buf = _pack1[endian](_or_default(data.b, _type2))
+            stream.write(buf)
 
-        stream.write(b"\x00" * (-stream.tell() & (cls.__alignment__ - 1)))
-        return stream.tell() - start
+            stream.write(b"\x00" * (-stream.tell() & (cls.__alignment__ - 1)))
+            return stream.tell() - start
+        except _WRITE_ERRORS:
+            _struct_write(cls, _BytesIO(), data, endian=endian)
+            raise
     """
     assert cs.test._write.__source__ == dedent(expected).strip()
 
@@ -952,14 +960,18 @@ def test_generate_static_write(cs: cstruct) -> None:
     expected = """
     def _write(cls, stream, data, *, endian):
         if cls is not _cls0: return _struct_write(cls, stream, data, endian=endian)
-
         try:
-            buf = _pack0[endian](data.a, data.b)
-        except _struct_error:
-            buf = _pack0[endian](_or_default(data.a, _type0), _or_default(data.b, _type1))
-        stream.write(buf)
 
-        return 5
+            try:
+                buf = _pack0[endian](data.a, data.b)
+            except _struct_error:
+                buf = _pack0[endian](_or_default(data.a, _type0), _or_default(data.b, _type1))
+            stream.write(buf)
+
+            return 5
+        except _WRITE_ERRORS:
+            _struct_write(cls, _BytesIO(), data, endian=endian)
+            raise
     """
     assert cs.test._write.__source__ == dedent(expected).strip()
 
@@ -980,34 +992,38 @@ def test_generate_offset_write(cs: cstruct) -> None:
     def _write(cls, stream, data, *, endian):
         if cls is not _cls0: return _struct_write(cls, stream, data, endian=endian)
         start = stream.tell()
-
         try:
-            buf = _pack0[endian](data.n)
-        except _struct_error:
-            buf = _pack0[endian](_or_default(data.n, _type0))
-        stream.write(buf)
+
+            try:
+                buf = _pack0[endian](data.n)
+            except _struct_error:
+                buf = _pack0[endian](_or_default(data.n, _type0))
+            stream.write(buf)
 
 
-        _value = data.a
-        if _value is None: _value = _type1.__default__()
-        _type1._write(stream, _value, endian=endian)
+            _value = data.a
+            if _value is None: _value = _type1.__default__()
+            _type1._write(stream, _value, endian=endian)
 
 
-        try:
-            buf = _pack1[endian](data.b)
-        except _struct_error:
-            buf = _pack1[endian](_or_default(data.b, _type0))
-        stream.write(buf)
+            try:
+                buf = _pack1[endian](data.b)
+            except _struct_error:
+                buf = _pack1[endian](_or_default(data.b, _type0))
+            stream.write(buf)
 
-        stream.write(b"\x00" * (start + 4 - stream.tell()))
+            stream.write(b"\x00" * (start + 4 - stream.tell()))
 
-        try:
-            buf = _pack2[endian](data.c)
-        except _struct_error:
-            buf = _pack2[endian](_or_default(data.c, _type0))
-        stream.write(buf)
+            try:
+                buf = _pack2[endian](data.c)
+            except _struct_error:
+                buf = _pack2[endian](_or_default(data.c, _type0))
+            stream.write(buf)
 
-        return stream.tell() - start
+            return stream.tell() - start
+        except _WRITE_ERRORS:
+            _struct_write(cls, _BytesIO(), data, endian=endian)
+            raise
     """
     assert cs.test._write.__source__ == dedent(expected).strip()
 
@@ -1027,19 +1043,23 @@ def test_generate_static_call_write(cs: cstruct) -> None:
     def _write(cls, stream, data, *, endian):
         if cls is not _cls0: return _struct_write(cls, stream, data, endian=endian)
         start = stream.tell()
-
-        _value = data.a
-        if _value is None: _value = _type0.__default__()
-        _type0._write(stream, _value, endian=endian)
-
-
         try:
-            buf = _pack0[endian](data.b, data.c)
-        except _struct_error:
-            buf = _pack0[endian](_or_default(data.b, _type1), _or_default(data.c, _type1))
-        stream.write(buf)
 
-        return stream.tell() - start
+            _value = data.a
+            if _value is None: _value = _type0.__default__()
+            _type0._write(stream, _value, endian=endian)
+
+
+            try:
+                buf = _pack0[endian](data.b, data.c)
+            except _struct_error:
+                buf = _pack0[endian](_or_default(data.b, _type1), _or_default(data.c, _type1))
+            stream.write(buf)
+
+            return stream.tell() - start
+        except _WRITE_ERRORS:
+            _struct_write(cls, _BytesIO(), data, endian=endian)
+            raise
     """
     assert cs.test._write.__source__ == dedent(expected).strip()
 

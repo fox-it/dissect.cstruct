@@ -122,7 +122,9 @@ def test_leb128_nested_struct(cs: cstruct, type_name: str) -> None:
 
 
 def test_leb128_write_negatives(cs: cstruct) -> None:
-    with pytest.raises(WriteError, match=r"^Attempt to encode a negative integer using unsigned LEB128 encoding$"):
+    with pytest.raises(
+        WriteError, match=r"^Cannot write uleb128: Attempt to encode a negative integer using unsigned LEB128 encoding$"
+    ):
         bytes(cs.uleb128(-2))
 
 

@@ -95,7 +95,7 @@ def test_array_write_padding_dynamic_entries(cs: cstruct, compiled: bool) -> Non
 
     assert cs.uleb128[3].dumps([1]) == b"\x01\x00\x00"
 
-    with pytest.raises(WriteError, match=r"^Expected static array size 3, got 4 instead\.$"):
+    with pytest.raises(WriteError, match=r"^Cannot write uleb128\[3\]: Expected static array size 3, got 4 instead\.$"):
         cs.uleb128[3].dumps([1, 2, 3, 4])
 
     buf = bytes(cs.test(a=[1], b=[cs.entry(length=1, data=b"x")]))
@@ -106,7 +106,7 @@ def test_array_write_padding_dynamic_entries(cs: cstruct, compiled: bool) -> Non
     assert [entry.data for entry in obj.b] == [b"x", b""]
 
     obj.b = [cs.entry(), cs.entry(), cs.entry()]
-    with pytest.raises(WriteError, match=r"^Expected static array size 2, got 3 instead\.$"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.b: Expected static array size 2, got 3 instead\.$"):
         bytes(obj)
 
 
@@ -489,7 +489,7 @@ def test_array_struct_write(cs: cstruct, compiled: bool) -> None:
 
     # Writing doesn't convert values, e.g. bytes aren't entries
     obj.b = b"\x01\x02"
-    with pytest.raises(WriteError, match=r"^Cannot write test: Expected a list, got bytes$"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.b: Expected a list, got bytes$"):
         bytes(obj)
 
     with pytest.raises(WriteError, match=r"^Cannot write uint16\[2\]: Expected a list, got bytes$"):
@@ -498,15 +498,15 @@ def test_array_struct_write(cs: cstruct, compiled: bool) -> None:
     # The total amount of values is right, but the second array is too long
     obj = cs.test(a=1, b=[1])
     obj.c = [2, 3, 4]
-    with pytest.raises(WriteError, match="Expected static array size 2, got 3 instead"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.c: Expected static array size 2, got 3 instead\.$"):
         bytes(obj)
 
-    with pytest.raises(WriteError, match=r"^Cannot write test: "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.b: "):
         bytes(cs.test(a=1, b=[1, 2**16], c=[3, 4]))
 
     obj = cs.test(a=1, b=[1, 2], c=[3, 4])
     obj.d = [1]
-    with pytest.raises(WriteError, match="Expected static array size 0, got 1 instead"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.d: Expected static array size 0, got 1 instead\.$"):
         bytes(obj)
 
 

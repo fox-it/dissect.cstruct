@@ -9,7 +9,7 @@ from io import SEEK_CUR, BytesIO
 from types import MethodType
 from typing import TYPE_CHECKING, Any, BinaryIO, ClassVar, TypeVar
 
-from dissect.cstruct.exception import EOFError, Error, ReadError, WriteError
+from dissect.cstruct.exception import DefinitionError, EOFError, Error, ReadError, WriteError
 from dissect.cstruct.expression import Expression
 from dissect.cstruct.util import classproperty, normalize_endianness
 
@@ -175,10 +175,10 @@ class MetaType(type):
 
         try:
             return cls._write(stream, value, endian=endian)
-        except (OSError, Error):
+        except (OSError, DefinitionError):
             raise
         except _WRITE_ERRORS as e:
-            raise WriteError(f"Cannot write {cls.__name__}: {e}") from e
+            raise WriteError(f"Cannot write {cls.__name__}{getattr(e, '_cstruct_breadcrumbs', '')}: {e}") from e
 
     def dumps(cls, value: Any, *, endian: AllowedEndianness | None = None) -> bytes:
         """Dump a value to a byte string.
@@ -196,10 +196,10 @@ class MetaType(type):
         out = BytesIO()
         try:
             cls._write(out, value, endian=endian)
-        except Error:
+        except DefinitionError:
             raise
         except _WRITE_ERRORS as e:
-            raise WriteError(f"Cannot write {cls.__name__}: {e}") from e
+            raise WriteError(f"Cannot write {cls.__name__}{getattr(e, '_cstruct_breadcrumbs', '')}: {e}") from e
         return out.getvalue()
 
     def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> Self:  # type: ignore

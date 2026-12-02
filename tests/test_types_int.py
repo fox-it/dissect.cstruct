@@ -313,12 +313,12 @@ def test_int_struct_write_range(cs: cstruct, compiled: bool) -> None:
 
     assert bytes(cs.test(a=1, b=-2, c=[3, 4])) == b"\x01\x00\x00\xfe\xff\xff\x03\x00\x00\x04\x00\x00"
 
-    with pytest.raises(WriteError, match=r"^Cannot write test: "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.b: "):
         bytes(cs.test(a=1, b=2**23, c=[3, 4]))
 
     # A negative value only fits a signed type
-    with pytest.raises(WriteError, match=r"^Cannot write test: "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.a: "):
         bytes(cs.test(a=-1, b=2, c=[3, 4]))
 
-    with pytest.raises(WriteError, match=r"^Cannot write test: "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.c: "):
         bytes(cs.test(a=1, b=2, c=[3, 2**24]))

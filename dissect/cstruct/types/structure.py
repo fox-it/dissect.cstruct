@@ -371,16 +371,23 @@ class StructureMetaType(MetaType):
             if value is None:
                 value = field_type.__default__()
 
-            if field.bits:
-                if not shares_unit:
-                    unit_type = field_type
-                    unit = 0
-                    little = ENDIANNESS_TO_BYTEORDER_MAP[endian] == "little"
+            try:
+                if field.bits:
+                    if not shares_unit:
+                        unit_type = field_type
+                        unit = 0
+                        little = ENDIANNESS_TO_BYTEORDER_MAP[endian] == "little"
 
-                # Enum members and plain integers are shifted into the storage unit the same way
-                unit |= _set_bits(value, field_type, field.bit_offset, field.bits, little)
-            else:
-                field_type._write(stream, value, endian=endian)
+                    # Enum members and plain integers are shifted into the storage unit the same way
+                    unit |= _set_bits(value, field_type, field.bit_offset, field.bits, little)
+                else:
+                    field_type._write(stream, value, endian=endian)
+            except _WRITE_ERRORS as e:
+                # Prefix the field names that lead to the value that can't be written, e.g. ``.size`` to
+                # ``.header.size``, but not with an anonymous structure, as its fields are part of this structure
+                name = f".{field.name}" if field.name else ""
+                e._cstruct_breadcrumbs = name + getattr(e, "_cstruct_breadcrumbs", "")
+                raise
 
         if unit_type is not None:
             _write_unit(stream, unit_type, unit, endian)
