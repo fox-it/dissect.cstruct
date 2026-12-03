@@ -35,6 +35,7 @@ from dissect.cstruct.types import (
     Wchar,
     WcharArray,
 )
+from dissect.cstruct.types.base import _WRITE_ERRORS
 from dissect.cstruct.types.enum import EnumMetaType
 from dissect.cstruct.types.structure import (
     StructureMetaType,
@@ -254,10 +255,11 @@ _GLOBALS = {
     "_struct_write": StructureMetaType._write,
     "_union_write": UnionMetaType._write,
     "_struct_error": struct.error,
+    "_WRITE_ERRORS": _WRITE_ERRORS,
+    "_BytesIO": io.BytesIO,
     "_Error": Error,
     "_EOFError": EOFError,
     "_ReadError": ReadError,
-    "_WriteError": WriteError,
     "_field_bytes": _field_bytes,
     "_array_values": _array_values,
     "_or_default": _or_default,
@@ -836,7 +838,14 @@ class _WriteSourceGenerator(_SourceGenerator):
 
     def _generate_struct_source(self) -> str:
         """Generate the code for writing a structure."""
-        return self._generate_method_source("_struct_write", list(self._generate_fields_source()))
+        lines = [
+            "try:",
+            indent("\n".join(self._generate_fields_source()), "    "),
+            "except _WRITE_ERRORS:",
+            "    _struct_write(cls, _BytesIO(), data, endian=endian)",
+            "    raise",
+        ]
+        return self._generate_method_source("_struct_write", lines)
 
     def _generate_union_source(self) -> str:
         """Generate the code for writing a union."""

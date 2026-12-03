@@ -473,7 +473,7 @@ def test_report_array_size_mismatch(cs: cstruct) -> None:
     a = cs.test()
     a.a = [1, 2, 3]
 
-    with pytest.raises(WriteError, match=r"^Expected static array size 2, got 3 instead\.$"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.a: Expected static array size 2, got 3 instead\.$"):
         bytes(a)
 
 

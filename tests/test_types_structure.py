@@ -1656,7 +1656,7 @@ def test_structure_write_missing_attribute(cs: cstruct, compiled: bool) -> None:
 
     obj = cs.test(b=1, c=cs.nested(a=2), n=1, d=[3])
     del obj.c.a
-    with pytest.raises(WriteError, match=r"^Cannot write test: 'nested' object has no attribute 'a'$"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.c: 'nested' object has no attribute 'a'$"):
         bytes(obj)
 
 
@@ -1718,18 +1718,71 @@ def test_structure_write_nested(cs: cstruct, compiled: bool) -> None:
     # Any other value that isn't a structure doesn't have the attributes to write
     obj = cs.test(e=1, g=4)
     obj.f = 5
-    with pytest.raises(WriteError, match=r"^Cannot write test: 'int' object has no attribute "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.f: 'int' object has no attribute "):
         bytes(obj)
 
     obj.f = cs.nested(c=2)
     obj.f.d = 5
-    with pytest.raises(WriteError, match=r"^Cannot write test: 'int' object has no attribute "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.f\.d: 'int' object has no attribute "):
         bytes(obj)
 
     inner = cs.inner(a=3)
     inner.b = b"abc"
-    with pytest.raises(WriteError, match="Expected static array size 2, got 3 instead"):
+    with pytest.raises(
+        WriteError, match=r"^Cannot write test\.f\.d\.b: Expected static array size 2, got 3 instead\.$"
+    ):
         bytes(cs.test(e=1, f=cs.nested(c=2, d=inner), g=4))
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "path"),
+    [
+        ("a", "1", "a"),
+        ("c", "1", "c"),
+        ("d", "1", "d"),
+        ("e", "1", "e"),
+        ("g", 256, "g"),
+        ("h", [1, 256], r"h\[1\]"),
+        ("i", [[1, 2], [3, 256]], r"i\[1\]\[1\]"),
+        ("j", lambda cs: [cs.inner(), cs.inner(y=256)], r"j\[1\]\.y"),
+    ],
+)
+def test_structure_write_error_field(cs: cstruct, compiled: bool, name: str, value: Any, path: str) -> None:
+    """Test that an error when writing a structure names the field with the invalid value, and the index in arrays."""
+    cdef = """
+    enum Color : uint8 {
+        RED = 1
+    };
+
+    struct inner {
+        uint8   x;
+        uint8   y;
+    };
+
+    struct test {
+        uint8   a;
+        struct {
+            uint16  c;
+        };
+        uint8   d : 4;
+        Color   e : 4;
+        uint8   g;
+        uint8   h[2];
+        uint8   i[2][2];
+        inner   j[2];
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    obj = cs.test(a=1, d=2, e=cs.Color.RED, g=4)
+    obj.c = 5
+    assert bytes(obj) == b"\x01\x05\x00\x12\x04" + bytes(10)
+
+    setattr(obj, name, value(cs) if callable(value) else value)
+    with pytest.raises(WriteError, match=rf"^Cannot write test\.{path}: "):
+        bytes(obj)
 
 
 def test_structure_write_nested_padding(cs: cstruct, compiled: bool) -> None:

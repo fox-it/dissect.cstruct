@@ -15,7 +15,7 @@ from textwrap import dedent
 from types import FunctionType
 from typing import TYPE_CHECKING, Any, BinaryIO
 
-from dissect.cstruct.exception import DefinitionError, Error, WriteError
+from dissect.cstruct.exception import DefinitionError
 from dissect.cstruct.expression import Expression
 from dissect.cstruct.lexer import IDENTIFIER_TYPES
 from dissect.cstruct.types.base import (
@@ -26,6 +26,7 @@ from dissect.cstruct.types.base import (
     BaseType,
     MetaType,
     _is_buffer_type,
+    _write_error,
 )
 from dissect.cstruct.types.char import Char
 from dissect.cstruct.types.enum import EnumMetaType
@@ -371,16 +372,23 @@ class StructureMetaType(MetaType):
             if value is None:
                 value = field_type.__default__()
 
-            if field.bits:
-                if not shares_unit:
-                    unit_type = field_type
-                    unit = 0
-                    little = ENDIANNESS_TO_BYTEORDER_MAP[endian] == "little"
+            try:
+                if field.bits:
+                    if not shares_unit:
+                        unit_type = field_type
+                        unit = 0
+                        little = ENDIANNESS_TO_BYTEORDER_MAP[endian] == "little"
 
-                # Enum members and plain integers are shifted into the storage unit the same way
-                unit |= _set_bits(value, field_type, field.bit_offset, field.bits, little)
-            else:
-                field_type._write(stream, value, endian=endian)
+                    # Enum members and plain integers are shifted into the storage unit the same way
+                    unit |= _set_bits(value, field_type, field.bit_offset, field.bits, little)
+                else:
+                    field_type._write(stream, value, endian=endian)
+            except _WRITE_ERRORS as e:
+                # Prefix the field names that lead to the value that can't be written, e.g. ``.size`` to
+                # ``.header.size``, but not with an anonymous structure, as its fields are part of this structure
+                name = f".{field.name}" if field.name else ""
+                e._cstruct_breadcrumbs = name + getattr(e, "_cstruct_breadcrumbs", "")
+                raise
 
         if unit_type is not None:
             _write_unit(stream, unit_type, unit, endian)
@@ -807,10 +815,10 @@ class Union(Structure, metaclass=UnionMetaType):
             else:
                 field_type._write(buf, value, endian=self.__endian__)
             new_buf = buf.getvalue()
-        except Error:
+        except DefinitionError:
             raise
         except _WRITE_ERRORS as e:
-            raise WriteError(f"Cannot write {self.__class__.__name__}: {e}") from e
+            raise _write_error(f"{self.__class__.__name__}.{attr}", e) from e
         finally:
             # The fields are read back from the bytes also if writing fails, e.g. b stays 0 after u.b = 300
             object.__setattr__(self, "__buf__", new_buf)

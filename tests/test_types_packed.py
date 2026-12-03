@@ -197,10 +197,10 @@ def test_packed_struct_write_range(cs: cstruct, compiled: bool) -> None:
 
     assert bytes(cs.test(a=1, b=-2, c=3, d=1.0)) == b"\x01\xfe\xff\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00\xf0\x3f"
 
-    with pytest.raises(WriteError, match=r"^Cannot write test: "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.c: "):
         bytes(cs.test(a=1, b=2, c=2**32, d=4.0))
 
-    with pytest.raises(WriteError, match=r"^Cannot write test: "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.a: "):
         bytes(cs.test(a=256, b=2, c=3, d=4.0))
 
 

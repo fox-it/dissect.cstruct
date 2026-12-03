@@ -9,7 +9,7 @@ from io import SEEK_CUR, BytesIO
 from types import MethodType
 from typing import TYPE_CHECKING, Any, BinaryIO, ClassVar, TypeVar
 
-from dissect.cstruct.exception import EOFError, Error, ReadError, WriteError
+from dissect.cstruct.exception import DefinitionError, EOFError, Error, ReadError, WriteError
 from dissect.cstruct.expression import Expression
 from dissect.cstruct.util import classproperty, normalize_endianness
 
@@ -27,6 +27,17 @@ _IMMUTABLE_TYPES = (int, float, bytes, str)
 
 # Errors of values that can't be written, e.g. a number out of range or a missing field of a structure
 _WRITE_ERRORS = (struct.error, OverflowError, TypeError, ValueError, AttributeError)
+
+
+def _write_error(name: str, error: Exception) -> WriteError:
+    """Return the error for a value that can't be written, e.g. ``Cannot write header.size: ...`` for a ``name`` of
+    ``header``, with the field names that lead to the value in the error.
+    """
+    breadcrumbs = getattr(error, "_cstruct_breadcrumbs", "")
+    if isinstance(error, WriteError) and error.__cause__ is not None:
+        error = error.__cause__
+        breadcrumbs += getattr(error, "_cstruct_breadcrumbs", "")
+    return WriteError(f"Cannot write {name}{breadcrumbs}: {error}")
 
 
 class MetaType(type):
@@ -175,10 +186,10 @@ class MetaType(type):
 
         try:
             return cls._write(stream, value, endian=endian)
-        except (OSError, Error):
+        except (OSError, DefinitionError):
             raise
         except _WRITE_ERRORS as e:
-            raise WriteError(f"Cannot write {cls.__name__}: {e}") from e
+            raise _write_error(cls.__name__, e) from e
 
     def dumps(cls, value: Any, *, endian: AllowedEndianness | None = None) -> bytes:
         """Dump a value to a byte string.
@@ -196,10 +207,10 @@ class MetaType(type):
         out = BytesIO()
         try:
             cls._write(out, value, endian=endian)
-        except Error:
+        except DefinitionError:
             raise
         except _WRITE_ERRORS as e:
-            raise WriteError(f"Cannot write {cls.__name__}: {e}") from e
+            raise _write_error(cls.__name__, e) from e
         return out.getvalue()
 
     def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> Self:  # type: ignore
@@ -454,10 +465,20 @@ class BaseArray(BaseType):
             # E.g. a tuple, or a list of another size
             data = cls._entries(data)
 
-        if cls.__null_terminated__:
-            return cls.__type__._write_0(stream, data, endian=endian)
+        try:
+            if cls.__null_terminated__:
+                return cls.__type__._write_0(stream, data, endian=endian)
 
-        return cls.__type__._write_array(stream, data, endian=endian)
+            return cls.__type__._write_array(stream, data, endian=endian)
+        except _WRITE_ERRORS:
+            # Write the entries one by one, to prefix the error with the index of the entry, e.g. ``.y`` to ``[1].y``
+            for i, entry in enumerate(data):
+                try:
+                    cls.__type__._write(BytesIO(), entry, endian=endian)
+                except _WRITE_ERRORS as e:  # noqa: PERF203
+                    e._cstruct_breadcrumbs = f"[{i}]" + getattr(e, "_cstruct_breadcrumbs", "")
+                    raise
+            raise
 
     @classmethod
     def _entries(cls, data: list[Any] | tuple[Any, ...]) -> list[Any] | tuple[Any, ...]:
