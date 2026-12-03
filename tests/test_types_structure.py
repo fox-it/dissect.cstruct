@@ -1735,20 +1735,28 @@ def test_structure_write_nested(cs: cstruct, compiled: bool) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "value"),
+    ("name", "value", "path"),
     [
-        ("a", "1"),
-        ("c", "1"),
-        ("d", "1"),
-        ("e", "1"),
-        ("g", 256),
+        ("a", "1", "a"),
+        ("c", "1", "c"),
+        ("d", "1", "d"),
+        ("e", "1", "e"),
+        ("g", 256, "g"),
+        ("h", [1, 256], r"h\[1\]"),
+        ("i", [[1, 2], [3, 256]], r"i\[1\]\[1\]"),
+        ("j", lambda cs: [cs.inner(), cs.inner(y=256)], r"j\[1\]\.y"),
     ],
 )
-def test_structure_write_error_field(cs: cstruct, compiled: bool, name: str, value: Any) -> None:
-    """Test that an error when writing a structure names the field with the invalid value."""
+def test_structure_write_error_field(cs: cstruct, compiled: bool, name: str, value: Any, path: str) -> None:
+    """Test that an error when writing a structure names the field with the invalid value, and the index in arrays."""
     cdef = """
     enum Color : uint8 {
         RED = 1
+    };
+
+    struct inner {
+        uint8   x;
+        uint8   y;
     };
 
     struct test {
@@ -1759,6 +1767,9 @@ def test_structure_write_error_field(cs: cstruct, compiled: bool, name: str, val
         uint8   d : 4;
         Color   e : 4;
         uint8   g;
+        uint8   h[2];
+        uint8   i[2][2];
+        inner   j[2];
     };
     """
     cs.load(cdef, compiled=compiled)
@@ -1767,10 +1778,10 @@ def test_structure_write_error_field(cs: cstruct, compiled: bool, name: str, val
 
     obj = cs.test(a=1, d=2, e=cs.Color.RED, g=4)
     obj.c = 5
-    assert bytes(obj) == b"\x01\x05\x00\x12\x04"
+    assert bytes(obj) == b"\x01\x05\x00\x12\x04" + bytes(10)
 
-    setattr(obj, name, value)
-    with pytest.raises(WriteError, match=rf"^Cannot write test\.{name}: "):
+    setattr(obj, name, value(cs) if callable(value) else value)
+    with pytest.raises(WriteError, match=rf"^Cannot write test\.{path}: "):
         bytes(obj)
 
 

@@ -320,5 +320,5 @@ def test_int_struct_write_range(cs: cstruct, compiled: bool) -> None:
     with pytest.raises(WriteError, match=r"^Cannot write test\.a: "):
         bytes(cs.test(a=-1, b=2, c=[3, 4]))
 
-    with pytest.raises(WriteError, match=r"^Cannot write test\.c: "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.c\[1\]: "):
         bytes(cs.test(a=1, b=2, c=[3, 2**24]))

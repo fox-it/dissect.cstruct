@@ -501,7 +501,7 @@ def test_array_struct_write(cs: cstruct, compiled: bool) -> None:
     with pytest.raises(WriteError, match=r"^Cannot write test\.c: Expected static array size 2, got 3 instead\.$"):
         bytes(obj)
 
-    with pytest.raises(WriteError, match=r"^Cannot write test\.b: "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.b\[1\]: "):
         bytes(cs.test(a=1, b=[1, 2**16], c=[3, 4]))
 
     obj = cs.test(a=1, b=[1, 2], c=[3, 4])

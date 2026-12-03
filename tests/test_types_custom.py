@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 
 import pytest
 
+from dissect.cstruct.exception import WriteError
 from dissect.cstruct.types import BaseType
 from dissect.cstruct.types.base import BaseArray
 
@@ -100,6 +101,33 @@ def test_custom_default(cs: cstruct) -> None:
 
     assert cs.EtwPointer[1].__default__() == [0]
     assert cs.EtwPointer[None].__default__() == []
+
+
+def test_custom_write_error(cs: cstruct, compiled: bool) -> None:
+    """Test that an error of a custom type that writes with ``dumps()`` names the field, without a second prefix."""
+
+    class Wrapped(int, BaseType):
+        @classmethod
+        def _write(cls, stream: BinaryIO, data: int, *, endian: Endianness) -> int:
+            return stream.write(cls.__cs__.uleb128.dumps(data))
+
+    cs.add_custom_type("Wrapped", Wrapped, size=1)
+    cdef = """
+    struct test {
+        uint8   a;
+        Wrapped b;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    obj = cs.test(a=1, b=2)
+    assert bytes(obj) == b"\x01\x02"
+
+    obj.b = -1
+    with pytest.raises(
+        WriteError, match=r"^Cannot write test\.b: Attempt to encode a negative integer using unsigned LEB128 encoding$"
+    ):
+        bytes(obj)
 
 
 def test_custom_deprecated_signature(cs: cstruct) -> None:

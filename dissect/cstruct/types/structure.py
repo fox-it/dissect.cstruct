@@ -15,7 +15,7 @@ from textwrap import dedent
 from types import FunctionType
 from typing import TYPE_CHECKING, Any, BinaryIO
 
-from dissect.cstruct.exception import DefinitionError, Error, WriteError
+from dissect.cstruct.exception import DefinitionError
 from dissect.cstruct.expression import Expression
 from dissect.cstruct.lexer import IDENTIFIER_TYPES
 from dissect.cstruct.types.base import (
@@ -26,6 +26,7 @@ from dissect.cstruct.types.base import (
     BaseType,
     MetaType,
     _is_buffer_type,
+    _write_error,
 )
 from dissect.cstruct.types.char import Char
 from dissect.cstruct.types.enum import EnumMetaType
@@ -814,10 +815,10 @@ class Union(Structure, metaclass=UnionMetaType):
             else:
                 field_type._write(buf, value, endian=self.__endian__)
             new_buf = buf.getvalue()
-        except Error:
+        except DefinitionError:
             raise
         except _WRITE_ERRORS as e:
-            raise WriteError(f"Cannot write {self.__class__.__name__}: {e}") from e
+            raise _write_error(f"{self.__class__.__name__}.{attr}", e) from e
         finally:
             # The fields are read back from the bytes also if writing fails, e.g. b stays 0 after u.b = 300
             object.__setattr__(self, "__buf__", new_buf)

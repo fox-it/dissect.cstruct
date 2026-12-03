@@ -336,5 +336,5 @@ def test_pointer_struct_write(cs: cstruct, compiled: bool) -> None:
 
     assert bytes(cs.test(a=1, b=2, c=[3, 4])) == b"\x01\x02\x00\x03\x00\x04\x00"
 
-    with pytest.raises(WriteError, match=r"^Cannot write test\.c: "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.c\[1\]: "):
         bytes(cs.test(a=1, b=2, c=[3, 2**16]))
