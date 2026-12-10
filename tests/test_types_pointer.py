@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from dissect.cstruct.cstruct import cstruct
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import NullPointerDereference, WriteError
 from dissect.cstruct.types.pointer import Pointer
 from tests.util import verify_compiled
@@ -21,7 +22,7 @@ def test_pointer(cs: cstruct) -> None:
     assert repr(obj) == "<uint8* @ 0x1>"
 
     assert obj == 1
-    assert bytes(obj) == b"\x01"
+    assert dumps(obj) == b"\x01"
     assert obj.dereference() == 255
     assert str(obj) == "255"
 
@@ -72,12 +73,12 @@ def test_pointer_operator(cs: cstruct) -> None:
     obj = ptr(b"\x01\x00\xff")
 
     assert obj == 1
-    assert bytes(obj) == b"\x01"
+    assert dumps(obj) == b"\x01"
     assert obj.dereference() == 0
 
     obj += 1
     assert obj == 2
-    assert bytes(obj) == b"\x02"
+    assert dumps(obj) == b"\x02"
     assert obj.dereference() == 255
 
     obj -= 2

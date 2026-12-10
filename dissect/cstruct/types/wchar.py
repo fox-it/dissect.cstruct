@@ -83,13 +83,6 @@ class WcharArray(str, BaseArray, metaclass=WcharMetaType):
 
         return str.__new__(cls, value)
 
-    def __bytes__(self) -> bytes:
-        # The byte representation of a null-terminated array doesn't include the null terminator.
-        if self.__null_terminated__:
-            return self.encode(Wchar.__encoding_map__[self.__cs__.endian], "surrogatepass")
-
-        return MetaType.dumps(self.__class__, self)
-
     @classmethod
     def __default__(cls) -> WcharArray:
         return str.__new__(cls, "\x00" * (0 if cls.__dynamic__ or cls.__null_terminated__ else cls.__num_entries__))

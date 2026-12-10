@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Declarative syntax for structures and unions in `dissect.cstruct.declarative`, using classes with type annotations.
 - `asdict()` returns the field values of a structure or union as a dict, with nested structures as dicts and arrays as lists. `asjson()` returns them as a JSON string, with bytes as base64 and enum members as numbers. `JSONEncoder` encodes structures as part of other data with `json.dumps()`.
 - `sizeof` and `offsetof` in expressions accept a type name like the type of a field, e.g. `sizeof(struct header *[4])`. An argument that isn't a type name raises an `ExpressionParserError` when the expression is created.
+- `dumps(obj)` returns the bytes of an instance of any type, e.g. `dumps(cs.uint16(1))` is `b"\x01\x00"`.
 - `copy()` method (and `copy.copy()`) to copy a `cstruct` instance with its types, constants and settings. Changes to the copy, such as new definitions or a different endianness, don't affect the original. Enums and flags of a copy are separate classes, so their members don't compare equal to those of the original. Compare against the copied enum, or with the value instead: `c2.Color.RED == cs.Color.RED.value`.
 
 ### Changed
@@ -46,9 +47,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Errors that `load` raises include the line of the definition.
   - `ArraySizeError` is removed. A value that is longer than its static array raises a `WriteError`.
   - `write()` raises a `TypeError` for an object that can't be written to, like `read()` does.
-- `bytes(obj)` works on instances of all types. It gives the byte representation of the value.
-  - For null-terminated arrays, it does not include the null terminator. Use `cls.dumps(obj)` to include the null terminator.
-  - For integer types, `bytearray(obj)` gives as many zero bytes as its value, e.g. `bytearray(cs.uint32(5))` gives 5 zero bytes. Use `bytearray(bytes(obj))` instead.
 - `char` and `char` arrays no longer accept a string, when they're created or written. Encode the string to bytes first.
 - Writing doesn't convert values anymore (e.g. `type.write(stream, value)`, or manually setting an attribute on a structure instance): a `char` doesn't accept an int, and `uint8` arrays don't accept bytes. Convert the value first, e.g. `cs.char(0x41)` or `cs.uint8[2](b"\x01\x02")`, or pass it as an argument when the structure is created.
 - Creating a `char`, a `wchar` or an array from a value instead of from data:
@@ -57,7 +55,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - A value with more entries than the array, or more than one character for a `char` or `wchar`, raises a `ValueError`.
   - Without a value, the result is the default value, e.g. `cs.char()` is `b"\x00"` and `cs.uint8[4]()` is `[0, 0, 0, 0]`.
   - `TypeError` is raised for unsupported values.
-- On Python 3.12 and newer, instances of all types support the buffer protocol, so that e.g. `fh.write(obj)` works.
+- On Python 3.12 and newer, structure and union instances support the buffer protocol, so that e.g. `fh.write(obj)` works.
 - Values that are given when a structure or union is created are converted to the types of their fields, like the type does. E.g. in `struct test { uint16 values[2]; }`, `cs.test(values=[1, 2]).values` is a `uint16[2]` and `cs.test(values=b"\x01\x00\x02\x00").values` is `[1, 2]`.
   - More bytes than a field needs raise a `ValueError`, e.g. `cs.test(values=b"\x01\x00\x02\x00\x03\x00")`.
   - Values that are set as attributes aren't converted, e.g. `cs.test().values = [1, 2]`. For performance reasons this is impractical.
@@ -66,7 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Deprecated
 
-- `obj.dumps()` and `obj.write(fh)` on instances. Use `cls.dumps(obj)` and `cls.write(fh, obj)` instead.
+- `obj.dumps()` and `obj.write(fh)` on instances. Use `dumps(obj)`, `cls.dumps(obj)` and `cls.write(fh, obj)` instead.
 - `BitBuffer`. Structures and unions read and write their bit fields themselves.
 
 ### Fixed

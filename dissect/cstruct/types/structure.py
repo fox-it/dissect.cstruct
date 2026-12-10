@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import sys
 import warnings
 from collections import ChainMap
 from collections.abc import MutableMapping
@@ -562,6 +563,15 @@ class Structure(BaseType, metaclass=StructureMetaType):
             return self.__class__.__size__
         return MetaType.write(self.__class__, io.BytesIO(), self)
 
+    def __bytes__(self) -> bytes:
+        return MetaType.dumps(self.__class__, self)
+
+    if sys.version_info >= (3, 12):
+        # The buffer protocol of Python classes, so that e.g. ``fh.write(obj)`` works, needs Python 3.12 or newer.
+        # It gives the same bytes as ``bytes(obj)``.
+        def __buffer__(self, flags: int) -> memoryview:
+            return memoryview(bytes(self))
+
     def __getitem__(self, item: str) -> Any:
         return getattr(self, item)
 
@@ -866,6 +876,12 @@ class UnionProxy:
 
     def __bytes__(self) -> bytes:
         return bytes(self.__target__)
+
+    if sys.version_info >= (3, 12):
+        # The buffer protocol of Python classes, so that e.g. ``fh.write(obj)`` works, needs Python 3.12 or newer.
+        # It gives the same bytes as ``bytes(obj)``.
+        def __buffer__(self, flags: int) -> memoryview:
+            return memoryview(bytes(self))
 
     def __getitem__(self, item: str) -> Any:
         return getattr(self.__target__, item)

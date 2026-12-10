@@ -21,6 +21,7 @@ from dissect.cstruct.declarative import (
     uint32,
     uint64,
 )
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import DefinitionError
 from dissect.cstruct.types.pointer import Pointer
 from dissect.cstruct.types.structure import Structure, StructureMetaType, UnionMetaType, asdict
@@ -40,7 +41,7 @@ def test_basic_struct() -> None:
     assert list(Basic.__members__.keys()) == ["magic", "version"]
 
     obj = Basic(b"ABCD" + (2).to_bytes(4, "little"))
-    assert bytes(obj.magic) == b"ABCD"
+    assert dumps(obj.magic) == b"ABCD"
     assert obj.version == 2
 
 
@@ -84,7 +85,7 @@ def test_cross_reference() -> None:
     assert CRFile.__members__["header"].type is CRHeader
 
     obj = CRFile(b"ABCD" + (1).to_bytes(4, "little") + (123).to_bytes(8, "little"))
-    assert bytes(obj.header.magic) == b"ABCD"
+    assert dumps(obj.header.magic) == b"ABCD"
     assert obj.header.version == 1
     assert obj.size == 123
 
@@ -132,7 +133,7 @@ def test_field_inheritance(cs: cstruct) -> None:
     assert cs.Alias is Alias
 
     obj = Extended(b"ABCD" + (1).to_bytes(4, "little") + (2).to_bytes(2, "little"))
-    assert bytes(obj.magic) == b"ABCD"
+    assert dumps(obj.magic) == b"ABCD"
     assert obj.version == 1
     assert obj.flags == 2
 
@@ -312,7 +313,7 @@ def test_union(cs: cstruct) -> None:
 
     obj = Value(b"\x01\x00\x00\x00")
     assert obj.as_u32 == 1
-    assert bytes(obj.as_bytes) == b"\x01\x00\x00\x00"
+    assert dumps(obj.as_bytes) == b"\x01\x00\x00\x00"
 
 
 def test_pointer(cs: cstruct) -> None:

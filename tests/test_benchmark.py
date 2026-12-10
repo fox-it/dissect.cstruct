@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.expression import Expression
 from dissect.cstruct.lexer import tokenize
 from dissect.cstruct.parser import CStyleParser, _join_line_continuations
@@ -29,7 +30,7 @@ def read_or_write(request: pytest.FixtureRequest, benchmark: BenchmarkFixture) -
             benchmark(parse)
         else:
             obj = parse()
-            benchmark(lambda: bytes(obj))
+            benchmark(lambda: dumps(obj))
 
     return run
 

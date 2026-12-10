@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 
 import pytest
 
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import WriteError
 from dissect.cstruct.types import BaseType
 from dissect.cstruct.types.base import BaseArray
@@ -54,13 +55,13 @@ def test_adding_custom_type(cs: cstruct) -> None:
     cs.EtwPointer.as_64bit()
     assert cs.EtwPointer.__type__ is cs.uint64
     assert len(cs.EtwPointer) == 8
-    assert bytes(cs.EtwPointer(b"\xde\xad\xbe\xef" * 2)) == b"\xde\xad\xbe\xef" * 2
+    assert dumps(cs.EtwPointer(b"\xde\xad\xbe\xef" * 2)) == b"\xde\xad\xbe\xef" * 2
     assert cs.EtwPointer.dumps(0xEFBEADDEEFBEADDE) == b"\xde\xad\xbe\xef" * 2
 
     cs.EtwPointer.as_32bit()
     assert cs.EtwPointer.__type__ is cs.uint32
     assert len(cs.EtwPointer) == 4
-    assert bytes(cs.EtwPointer(b"\xde\xad\xbe\xef" * 2)) == b"\xde\xad\xbe\xef"
+    assert dumps(cs.EtwPointer(b"\xde\xad\xbe\xef" * 2)) == b"\xde\xad\xbe\xef"
     assert cs.EtwPointer.dumps(0xEFBEADDE) == b"\xde\xad\xbe\xef"
 
 
@@ -86,7 +87,7 @@ def test_using_type_in_struct(cs: cstruct) -> None:
     obj = cs.test(b"\xde\xad\xbe\xef" * 3)
     assert obj.data == 0xEFBEADDE
     assert obj.data2 == 0xEFBEADDEEFBEADDE
-    assert bytes(obj.data) == b"\xde\xad\xbe\xef"
+    assert dumps(obj.data) == b"\xde\xad\xbe\xef"
     assert bytes(obj) == b"\xde\xad\xbe\xef" * 3
 
 

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.types.enum import PY_311
 from dissect.cstruct.types.flag import Flag
 from tests.util import verify_compiled
@@ -42,8 +43,8 @@ def test_flag_read(TestFlag: type[Flag]) -> None:
 
 
 def test_flag_write(TestFlag: type[Flag]) -> None:
-    assert bytes(TestFlag.A) == b"\x01"
-    assert bytes(TestFlag(b"\x02")) == b"\x02"
+    assert dumps(TestFlag.A) == b"\x01"
+    assert dumps(TestFlag(b"\x02")) == b"\x02"
     assert TestFlag.dumps(2) == b"\x02"
 
 
@@ -53,7 +54,7 @@ def test_flag_array_read(TestFlag: type[Flag]) -> None:
 
 
 def test_flag_array_write(TestFlag: type[Flag]) -> None:
-    assert bytes(TestFlag[2]([TestFlag.B, TestFlag.A])) == b"\x02\x01"
+    assert dumps(TestFlag[2]([TestFlag.B, TestFlag.A])) == b"\x02\x01"
     assert TestFlag[None].dumps([TestFlag.B, TestFlag.A]) == b"\x02\x01\x00"
 
 
@@ -65,8 +66,8 @@ def test_flag_operator(TestFlag: type[Flag]) -> None:
     assert TestFlag(b"\x03") == TestFlag.A | TestFlag.B
     assert TestFlag[2](b"\x02\x03") == [TestFlag.B, (TestFlag.A | TestFlag.B)]
 
-    assert bytes(TestFlag.A | TestFlag.B) == b"\x03"
-    assert bytes(TestFlag[2]([TestFlag.B, (TestFlag.A | TestFlag.B)])) == b"\x02\x03"
+    assert dumps(TestFlag.A | TestFlag.B) == b"\x03"
+    assert dumps(TestFlag[2]([TestFlag.B, (TestFlag.A | TestFlag.B)])) == b"\x02\x03"
 
 
 def test_flag_str_repr(TestFlag: type[Flag]) -> None:

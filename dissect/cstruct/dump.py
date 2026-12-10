@@ -7,13 +7,14 @@ import string
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal
 
-from dissect.cstruct.types.base import BaseArray
+from dissect.cstruct.types.base import BaseArray, MetaType
 from dissect.cstruct.types.pointer import Pointer
 from dissect.cstruct.types.structure import Structure, Union, UnionProxy
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from dissect.cstruct.cstruct import AllowedEndianness
     from dissect.cstruct.types.base import BaseType
 
 
@@ -504,3 +505,19 @@ def dumpstruct(
         return None
 
     return f"\n{hexdump(data, palette=palette, offset=offset, output='string', autoskip=autoskip)}\n\n{out}"
+
+
+def dumps(obj: BaseType, *, endian: AllowedEndianness | None = None) -> bytes:
+    """Dump a value to a byte string.
+
+    Args:
+        obj: Value to dump.
+        endian: The endianness to use when parsing (little, big, network, <, >, !, @ or =).
+                When omitted, the cstruct instance's current endianness is used.
+
+    Returns:
+        The raw bytes of this type.
+    """
+    if isinstance(obj, UnionProxy):
+        obj = obj.__target__
+    return MetaType.dumps(obj.__class__, obj, endian=endian)

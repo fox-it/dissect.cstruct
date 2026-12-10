@@ -3,7 +3,6 @@ from __future__ import annotations
 import contextlib
 import functools
 import struct
-import sys
 import warnings
 from io import SEEK_CUR, BytesIO
 from types import MethodType
@@ -379,8 +378,7 @@ class _overload:
 
 def _instance_dumps(self: BaseType, *, endian: AllowedEndianness | None = None) -> bytes:
     warnings.warn(
-        "The 'dumps' method on instances is deprecated, use 'bytes(obj)' instead, or 'cls.dumps(obj)' to include the"
-        " null terminator of a null-terminated array.",
+        "The 'dumps' method on instances is deprecated, use 'dumps(obj)' or 'cls.dumps(obj)' instead.",
         DeprecationWarning,
         stacklevel=2,
     )
@@ -389,8 +387,7 @@ def _instance_dumps(self: BaseType, *, endian: AllowedEndianness | None = None) 
 
 def _instance_write(self: BaseType, stream: BinaryIO, *, endian: AllowedEndianness | None = None) -> int:
     warnings.warn(
-        "The 'write' method on instances is deprecated, use 'stream.write(bytes(obj))' instead, or"
-        " 'cls.write(stream, obj)' to include the null terminator of a null-terminated array.",
+        "The 'write' method on instances is deprecated, use 'cls.write(stream, obj)' instead.",
         DeprecationWarning,
         stacklevel=2,
     )
@@ -409,15 +406,6 @@ class BaseType(metaclass=MetaType):
             raise TypeError("Dynamic size")
 
         return self.__class__.__size__
-
-    def __bytes__(self) -> bytes:
-        return MetaType.dumps(self.__class__, self)
-
-    if sys.version_info >= (3, 12):
-        # The buffer protocol of Python classes, so that e.g. ``fh.write(obj)`` works, needs Python 3.12 or newer.
-        # It gives the same bytes as ``bytes(obj)``.
-        def __buffer__(self, flags: int) -> memoryview:
-            return memoryview(bytes(self))
 
 
 T = TypeVar("T", bound=BaseType)
@@ -598,13 +586,6 @@ class ArrayMetaType(MetaType):
 
 
 class Array(list[T], BaseArray, metaclass=ArrayMetaType):
-    def __bytes__(self) -> bytes:
-        # The byte representation of a null-terminated array doesn't include the null terminator.
-        if self.__null_terminated__:
-            return MetaType.dumps(self.__type__[len(self)], self)
-
-        return MetaType.dumps(self.__class__, self)
-
     @classmethod
     def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> list[T]:
         return type.__call__(cls, super()._read(stream, context=context, endian=endian))
