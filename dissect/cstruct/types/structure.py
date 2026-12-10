@@ -818,7 +818,10 @@ class Union(Structure, metaclass=UnionMetaType):
         except DefinitionError:
             raise
         except _WRITE_ERRORS as e:
-            raise _write_error(f"{self.__class__.__name__}.{attr}", e) from e
+            # E.g. `u.y` for y of an anonymous structure, not `u.__anonymous_0__.y`
+            name = f".{field.name}" if field.name else ""
+            e._cstruct_breadcrumbs = name + getattr(e, "_cstruct_breadcrumbs", "")
+            raise _write_error(self.__class__, e) from e
         finally:
             # The fields are read back from the bytes also if writing fails, e.g. b stays 0 after u.b = 300
             object.__setattr__(self, "__buf__", new_buf)

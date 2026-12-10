@@ -104,30 +104,64 @@ def test_custom_default(cs: cstruct) -> None:
 
 
 def test_custom_write_error(cs: cstruct, compiled: bool) -> None:
-    """Test that an error of a custom type that writes with ``dumps()`` names the field, without a second prefix."""
+    """Test that an error of a custom type that writes with ``dumps()`` names the field, without a second prefix, and
+    that an error the custom type raises itself keeps its message.
+    """
 
     class Wrapped(int, BaseType):
         @classmethod
         def _write(cls, stream: BinaryIO, data: int, *, endian: Endianness) -> int:
             return stream.write(cls.__cs__.uleb128.dumps(data))
 
+    class Flags(int, BaseType):
+        @classmethod
+        def _write(cls, stream: BinaryIO, data: int, *, endian: Endianness) -> int:
+            try:
+                return stream.write(cls.__cs__.uint8.dumps(data))
+            except WriteError as e:
+                raise WriteError("Flags must fit in 8 bits") from e
+
+    class Nested(int, BaseType):
+        @classmethod
+        def _write(cls, stream: BinaryIO, data: int, *, endian: Endianness) -> int:
+            return stream.write(cls.__cs__.test.dumps(cls.__cs__.test(b=data)))
+
     cs.add_custom_type("Wrapped", Wrapped, size=1)
+    cs.add_custom_type("Flags", Flags, size=1)
+    cs.add_custom_type("Nested", Nested, size=3)
     cdef = """
     struct test {
         uint8   a;
         Wrapped b;
+        Flags   c;
+    };
+
+    struct outer {
+        Nested  d;
     };
     """
     cs.load(cdef, compiled=compiled)
 
-    obj = cs.test(a=1, b=2)
-    assert bytes(obj) == b"\x01\x02"
+    obj = cs.test(a=1, b=2, c=3)
+    assert bytes(obj) == b"\x01\x02\x03"
+    assert bytes(cs.outer(d=2)) == b"\x00\x02\x00"
 
     obj.b = -1
     with pytest.raises(
         WriteError, match=r"^Cannot write test\.b: Attempt to encode a negative integer using unsigned LEB128 encoding$"
     ):
         bytes(obj)
+
+    obj.b = 2
+    obj.c = 256
+    with pytest.raises(WriteError, match=r"^Cannot write test\.c: Flags must fit in 8 bits$"):
+        bytes(obj)
+
+    with pytest.raises(
+        WriteError,
+        match=r"^Cannot write outer\.d\.b: Attempt to encode a negative integer using unsigned LEB128 encoding$",
+    ):
+        bytes(cs.outer(d=-1))
 
 
 def test_custom_deprecated_signature(cs: cstruct) -> None:

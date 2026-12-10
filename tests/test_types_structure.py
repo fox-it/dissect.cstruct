@@ -1781,8 +1781,45 @@ def test_structure_write_error_field(cs: cstruct, compiled: bool, name: str, val
     assert bytes(obj) == b"\x01\x05\x00\x12\x04" + bytes(10)
 
     setattr(obj, name, value(cs) if callable(value) else value)
-    with pytest.raises(WriteError, match=rf"^Cannot write test\.{path}: "):
+    with pytest.raises(WriteError, match=rf"^Cannot write test\.{path}: ") as exc_info:
         bytes(obj)
+
+    # The traceback doesn't show the errors of the attempts that find the field, only the original error
+    assert exc_info.value.__cause__.__context__ is None
+
+
+def test_structure_write_error_written_once(cs: cstruct, compiled: bool) -> None:
+    """Test that a value that can't be written is written once to name its field, also in nested arrays."""
+    values = []
+
+    class Invalid(int, BaseType):
+        @classmethod
+        def _write(cls, stream: BinaryIO, data: int, *, endian: Endianness) -> int:
+            values.append(data)
+            raise ValueError("Invalid value")
+
+    cs.add_custom_type("Invalid", Invalid, size=1)
+    cdef = """
+    struct inner {
+        Invalid a;
+    };
+
+    struct middle {
+        inner   b[1];
+    };
+
+    struct test {
+        uint8   x;
+        middle  c[1];
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    with pytest.raises(WriteError, match=r"^Cannot write test\.c\[0\]\.b\[0\]\.a: Invalid value$"):
+        bytes(cs.test(x=1, c=[cs.middle(b=[cs.inner(a=2)])]))
+    assert values == [2]
 
 
 def test_structure_write_nested_padding(cs: cstruct, compiled: bool) -> None:

@@ -29,15 +29,20 @@ _IMMUTABLE_TYPES = (int, float, bytes, str)
 _WRITE_ERRORS = (struct.error, OverflowError, TypeError, ValueError, AttributeError)
 
 
-def _write_error(name: str, error: Exception) -> WriteError:
-    """Return the error for a value that can't be written, e.g. ``Cannot write header.size: ...`` for a ``name`` of
-    ``header``, with the field names that lead to the value in the error.
+def _write_error(cls: MetaType, error: Exception) -> WriteError:
+    """Return the error for a value of ``cls`` that can't be written, with the field names and indices that lead to
+    the value, e.g. ``Cannot write header.size: ...`` or ``Cannot write uint8[2] at [1]: ...``.
     """
     breadcrumbs = getattr(error, "_cstruct_breadcrumbs", "")
-    if isinstance(error, WriteError) and error.__cause__ is not None:
-        error = error.__cause__
-        breadcrumbs += getattr(error, "_cstruct_breadcrumbs", "")
-    return WriteError(f"Cannot write {name}{breadcrumbs}: {error}")
+    # A ``Cannot write uleb128: ...`` error of a dumps() in a custom type gets this prefix instead of its own
+    error = getattr(error, "_cstruct_error", error)
+
+    # ``uint8[2][1]`` would read as a two-dimensional array
+    name = f"{cls.__name__} at " if breadcrumbs and issubclass(cls, BaseArray) else cls.__name__
+    result = WriteError(f"Cannot write {name}{breadcrumbs}: {error}")
+    result._cstruct_breadcrumbs = breadcrumbs
+    result._cstruct_error = error
+    return result
 
 
 class MetaType(type):
@@ -189,7 +194,7 @@ class MetaType(type):
         except (OSError, DefinitionError):
             raise
         except _WRITE_ERRORS as e:
-            raise _write_error(cls.__name__, e) from e
+            raise _write_error(cls, e) from e
 
     def dumps(cls, value: Any, *, endian: AllowedEndianness | None = None) -> bytes:
         """Dump a value to a byte string.
@@ -210,7 +215,7 @@ class MetaType(type):
         except DefinitionError:
             raise
         except _WRITE_ERRORS as e:
-            raise _write_error(cls.__name__, e) from e
+            raise _write_error(cls, e) from e
         return out.getvalue()
 
     def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> Self:  # type: ignore
@@ -277,7 +282,15 @@ class MetaType(type):
             endian: The endianness to use when parsing (little, big, network, <, >, !, @ or =).
         """
         write = cls._write
-        return sum(write(stream, entry, endian=endian) for entry in array)
+        size = 0
+        for i, entry in enumerate(array):
+            try:
+                size += write(stream, entry, endian=endian)
+            except _WRITE_ERRORS as e:  # noqa: PERF203
+                # Prefix the index of the entry, e.g. ``.y`` to ``[1].y``
+                e._cstruct_breadcrumbs = f"[{i}]" + getattr(e, "_cstruct_breadcrumbs", "")
+                raise
+        return size
 
     def _write_0(cls, stream: BinaryIO, array: list[Self], *, endian: Endianness) -> int:  # type: ignore
         """Internal function for writing null-terminated arrays.
@@ -470,15 +483,15 @@ class BaseArray(BaseType):
                 return cls.__type__._write_0(stream, data, endian=endian)
 
             return cls.__type__._write_array(stream, data, endian=endian)
-        except _WRITE_ERRORS:
-            # Write the entries one by one, to prefix the error with the index of the entry, e.g. ``.y`` to ``[1].y``
-            for i, entry in enumerate(data):
-                try:
-                    cls.__type__._write(BytesIO(), entry, endian=endian)
-                except _WRITE_ERRORS as e:  # noqa: PERF203
-                    e._cstruct_breadcrumbs = f"[{i}]" + getattr(e, "_cstruct_breadcrumbs", "")
-                    raise
-            raise
+        except _WRITE_ERRORS as e:
+            if hasattr(e, "_cstruct_breadcrumbs"):
+                raise
+            error = e
+
+        # E.g. struct.pack of all entries of a uint8[2] at once doesn't tell the index, so write them one by one,
+        # outside the except clause so that the error doesn't chain to the first one
+        MetaType._write_array(cls.__type__, BytesIO(), data, endian=endian)
+        raise error
 
     @classmethod
     def _entries(cls, data: list[Any] | tuple[Any, ...]) -> list[Any] | tuple[Any, ...]:

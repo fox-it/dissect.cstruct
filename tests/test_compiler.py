@@ -776,7 +776,11 @@ def test_generate_field_write(cs: cstruct) -> None:
     expected = """
     _value = data.a
     if _value is None: _value = _type0.__default__()
-    _type0._write(stream, _value, endian=endian)
+    try:
+        _type0._write(stream, _value, endian=endian)
+    except _WRITE_ERRORS as e:
+        e._cstruct_breadcrumbs = '.a' + _getattr(e, '_cstruct_breadcrumbs', '')
+        raise
     """
 
     assert code == dedent(expected)
@@ -851,7 +855,11 @@ def test_generate_structure_write(cs: cstruct) -> None:
 
             _value = data.e
             if _value is None: _value = _type4.__default__()
-            _type4._write(stream, _value, endian=endian)
+            try:
+                _type4._write(stream, _value, endian=endian)
+            except _WRITE_ERRORS as e:
+                e._cstruct_breadcrumbs = '.e' + _getattr(e, '_cstruct_breadcrumbs', '')
+                raise
 
 
             if (_value2 := data.f) is None: _value2 = _type5.__default__()
@@ -861,9 +869,13 @@ def test_generate_structure_write(cs: cstruct) -> None:
             stream.write(_pack1[endian]((_value2 << 0 | _value3 << 4 if endian in {compiler._LITTLE_ENDIAN} else _value2 << 12 | _value3 << 0)))
 
             return stream.tell() - start
-        except _WRITE_ERRORS:
-            _struct_write(cls, _BytesIO(), data, endian=endian)
+        except (OSError, _DefinitionError):
             raise
+        except _WRITE_ERRORS as e:
+            if hasattr(e, '_cstruct_breadcrumbs'): raise
+            error = e
+        _struct_write(cls, _BytesIO(), data, endian=endian)
+        raise error
     """  # noqa: E501
     assert cs.test._write.__source__ == dedent(expected).strip()
     assert isinstance(cs.test.__dict__["_write"], classmethod)
@@ -928,7 +940,11 @@ def test_generate_align_write(cs: cstruct) -> None:
 
             _value = data.a
             if _value is None: _value = _type1.__default__()
-            _type1._write(stream, _value, endian=endian)
+            try:
+                _type1._write(stream, _value, endian=endian)
+            except _WRITE_ERRORS as e:
+                e._cstruct_breadcrumbs = '.a' + _getattr(e, '_cstruct_breadcrumbs', '')
+                raise
 
             stream.write(b"\x00" * (-stream.tell() & (4 - 1)))
 
@@ -940,9 +956,13 @@ def test_generate_align_write(cs: cstruct) -> None:
 
             stream.write(b"\x00" * (-stream.tell() & (cls.__alignment__ - 1)))
             return stream.tell() - start
-        except _WRITE_ERRORS:
-            _struct_write(cls, _BytesIO(), data, endian=endian)
+        except (OSError, _DefinitionError):
             raise
+        except _WRITE_ERRORS as e:
+            if hasattr(e, '_cstruct_breadcrumbs'): raise
+            error = e
+        _struct_write(cls, _BytesIO(), data, endian=endian)
+        raise error
     """
     assert cs.test._write.__source__ == dedent(expected).strip()
 
@@ -969,9 +989,13 @@ def test_generate_static_write(cs: cstruct) -> None:
             stream.write(buf)
 
             return 5
-        except _WRITE_ERRORS:
-            _struct_write(cls, _BytesIO(), data, endian=endian)
+        except (OSError, _DefinitionError):
             raise
+        except _WRITE_ERRORS as e:
+            if hasattr(e, '_cstruct_breadcrumbs'): raise
+            error = e
+        _struct_write(cls, _BytesIO(), data, endian=endian)
+        raise error
     """
     assert cs.test._write.__source__ == dedent(expected).strip()
 
@@ -1003,7 +1027,11 @@ def test_generate_offset_write(cs: cstruct) -> None:
 
             _value = data.a
             if _value is None: _value = _type1.__default__()
-            _type1._write(stream, _value, endian=endian)
+            try:
+                _type1._write(stream, _value, endian=endian)
+            except _WRITE_ERRORS as e:
+                e._cstruct_breadcrumbs = '.a' + _getattr(e, '_cstruct_breadcrumbs', '')
+                raise
 
 
             try:
@@ -1021,9 +1049,13 @@ def test_generate_offset_write(cs: cstruct) -> None:
             stream.write(buf)
 
             return stream.tell() - start
-        except _WRITE_ERRORS:
-            _struct_write(cls, _BytesIO(), data, endian=endian)
+        except (OSError, _DefinitionError):
             raise
+        except _WRITE_ERRORS as e:
+            if hasattr(e, '_cstruct_breadcrumbs'): raise
+            error = e
+        _struct_write(cls, _BytesIO(), data, endian=endian)
+        raise error
     """
     assert cs.test._write.__source__ == dedent(expected).strip()
 
@@ -1047,7 +1079,11 @@ def test_generate_static_call_write(cs: cstruct) -> None:
 
             _value = data.a
             if _value is None: _value = _type0.__default__()
-            _type0._write(stream, _value, endian=endian)
+            try:
+                _type0._write(stream, _value, endian=endian)
+            except _WRITE_ERRORS as e:
+                e._cstruct_breadcrumbs = '.a' + _getattr(e, '_cstruct_breadcrumbs', '')
+                raise
 
 
             try:
@@ -1057,9 +1093,13 @@ def test_generate_static_call_write(cs: cstruct) -> None:
             stream.write(buf)
 
             return stream.tell() - start
-        except _WRITE_ERRORS:
-            _struct_write(cls, _BytesIO(), data, endian=endian)
+        except (OSError, _DefinitionError):
             raise
+        except _WRITE_ERRORS as e:
+            if hasattr(e, '_cstruct_breadcrumbs'): raise
+            error = e
+        _struct_write(cls, _BytesIO(), data, endian=endian)
+        raise error
     """
     assert cs.test._write.__source__ == dedent(expected).strip()
 

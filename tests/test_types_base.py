@@ -451,14 +451,30 @@ def test_reads_non_buffer(cs: cstruct) -> None:
         cs.uint32.reads(io.BytesIO(b"\x00" * 4))
 
 
-def test_write_stream_errors(cs: cstruct) -> None:
+def test_write_stream_errors(cs: cstruct, compiled: bool) -> None:
     """Test that writing to something that isn't a stream is a ``TypeError``, and errors of the stream pass through."""
+    cdef = """
+    struct test {
+        uint8   n;
+        uint8   a[n];
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
     with pytest.raises(TypeError, match=r"^Invalid object type$"):
         cs.uint32.write(b"", 1)
 
     # A read-only stream raises io.UnsupportedOperation, which is a ValueError too
     with pytest.raises(io.UnsupportedOperation):
         cs.uint32.write(io.BufferedReader(io.BytesIO()), 1)
+
+    # Also if a value after the first one can't be written
+    with pytest.raises(io.UnsupportedOperation):
+        cs.uleb128[2].write(io.BufferedReader(io.BytesIO()), [1, -1])
+    with pytest.raises(io.UnsupportedOperation):
+        cs.test.write(io.BufferedReader(io.BytesIO()), cs.test(n=1, a=[256]))
 
 
 def test_array_struct_write(cs: cstruct, compiled: bool) -> None:
@@ -503,6 +519,9 @@ def test_array_struct_write(cs: cstruct, compiled: bool) -> None:
 
     with pytest.raises(WriteError, match=r"^Cannot write test\.b\[1\]: "):
         bytes(cs.test(a=1, b=[1, 2**16], c=[3, 4]))
+
+    with pytest.raises(WriteError, match=r"^Cannot write uint16\[2\] at \[1\]: "):
+        cs.uint16[2].dumps([1, 2**16])
 
     obj = cs.test(a=1, b=[1, 2], c=[3, 4])
     obj.d = [1]

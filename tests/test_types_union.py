@@ -363,6 +363,10 @@ def test_union_update(cs: cstruct, compiled: bool) -> None:
         uint16  b;
         pair    c;
         char    d[2];
+        struct {
+            uint8   e;
+            uint8   f;
+        };
     };
     """
     cs.load(cdef, compiled=compiled)
@@ -392,6 +396,11 @@ def test_union_update(cs: cstruct, compiled: bool) -> None:
 
     with pytest.raises(WriteError, match=r"^Cannot write test\.d: Expected static array size 2, got 3 instead\.$"):
         obj.d = b"abc"
+    assert bytes(obj) == b"\xff\xff"
+
+    # A field of an anonymous structure is named without the structure
+    with pytest.raises(WriteError, match=r"^Cannot write test\.f: "):
+        obj.f = 0x100
     assert bytes(obj) == b"\xff\xff"
 
 
