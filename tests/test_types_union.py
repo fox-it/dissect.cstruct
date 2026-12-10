@@ -362,6 +362,11 @@ def test_union_update(cs: cstruct, compiled: bool) -> None:
         uint8   a;
         uint16  b;
         pair    c;
+        char    d[2];
+        struct {
+            uint8   e;
+            uint8   f;
+        };
     };
     """
     cs.load(cdef, compiled=compiled)
@@ -378,15 +383,24 @@ def test_union_update(cs: cstruct, compiled: bool) -> None:
     assert bytes(obj) == b"\xff\xff"
 
     # A value that can't be written leaves the union as it was
-    with pytest.raises(WriteError, match=r"^Cannot write test: "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.a: "):
         obj.a = 0x100
     assert obj.a == 0xFF
     assert bytes(obj) == b"\xff\xff"
 
     # Also if a part of the value was written before the error, e.g. x of c
-    with pytest.raises(WriteError, match=r"^Cannot write test: "):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.c\.y: "):
         obj.c = cs.pair(x=1, y=0x100)
     assert obj.b == 0xFFFF
+    assert bytes(obj) == b"\xff\xff"
+
+    with pytest.raises(WriteError, match=r"^Cannot write test\.d: Expected static array size 2, got 3 instead\.$"):
+        obj.d = b"abc"
+    assert bytes(obj) == b"\xff\xff"
+
+    # A field of an anonymous structure is named without the structure
+    with pytest.raises(WriteError, match=r"^Cannot write test\.f: "):
+        obj.f = 0x100
     assert bytes(obj) == b"\xff\xff"
 
 
@@ -445,7 +459,7 @@ def test_union_bitfield(cs: cstruct, compiled: bool) -> None:
     obj.a = None
     assert bytes(obj) == b"\x90"
 
-    with pytest.raises(WriteError, match=r"^Cannot write test: Value 8 doesn't fit in a signed 4-bit field$"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.a: Value 8 doesn't fit in a signed 4-bit field$"):
         obj.a = 8
     assert obj.a == 0
     assert bytes(obj) == b"\x90"

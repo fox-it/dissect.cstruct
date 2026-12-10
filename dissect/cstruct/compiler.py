@@ -13,6 +13,7 @@ from textwrap import indent
 from typing import TYPE_CHECKING, Any
 
 from dissect.cstruct.exception import (
+    DefinitionError,
     EOFError,
     Error,
     ReadError,
@@ -35,6 +36,7 @@ from dissect.cstruct.types import (
     Wchar,
     WcharArray,
 )
+from dissect.cstruct.types.base import _WRITE_ERRORS
 from dissect.cstruct.types.enum import EnumMetaType
 from dissect.cstruct.types.structure import (
     StructureMetaType,
@@ -254,10 +256,12 @@ _GLOBALS = {
     "_struct_write": StructureMetaType._write,
     "_union_write": UnionMetaType._write,
     "_struct_error": struct.error,
+    "_WRITE_ERRORS": _WRITE_ERRORS,
+    "_BytesIO": io.BytesIO,
     "_Error": Error,
+    "_DefinitionError": DefinitionError,
     "_EOFError": EOFError,
     "_ReadError": ReadError,
-    "_WriteError": WriteError,
     "_field_bytes": _field_bytes,
     "_array_values": _array_values,
     "_or_default": _or_default,
@@ -836,7 +840,20 @@ class _WriteSourceGenerator(_SourceGenerator):
 
     def _generate_struct_source(self) -> str:
         """Generate the code for writing a structure."""
-        return self._generate_method_source("_struct_write", list(self._generate_fields_source()))
+        # E.g. struct.pack of several fields at once doesn't tell the field, so write them with the interpreted writer,
+        # outside the except clause so that the error doesn't chain to the first one
+        lines = [
+            "try:",
+            indent("\n".join(self._generate_fields_source()), "    "),
+            "except (OSError, _DefinitionError):",
+            "    raise",
+            "except _WRITE_ERRORS as e:",
+            "    if hasattr(e, '_cstruct_breadcrumbs'): raise",
+            "    error = e",
+            "_struct_write(cls, _BytesIO(), data, endian=endian)",
+            "raise error",
+        ]
+        return self._generate_method_source("_struct_write", lines)
 
     def _generate_union_source(self) -> str:
         """Generate the code for writing a union."""
@@ -942,10 +959,16 @@ class _WriteSourceGenerator(_SourceGenerator):
         """Generate the code for writing a field using its type."""
         self._uses_start = True
         type_ = self._type_symbol(field.type)
+        # Fields of an anonymous structure are part of this structure
+        name = f".{field.name}" if field.name else ""
         lines = [
             f"_value = {_get_attribute('data', field._name)}",
             f"if _value is None: _value = {type_}.__default__()",
-            f"{type_}._write(stream, _value, endian=endian)",
+            "try:",
+            f"    {type_}._write(stream, _value, endian=endian)",
+            "except _WRITE_ERRORS as e:",
+            f"    e._cstruct_breadcrumbs = {name!r} + _getattr(e, '_cstruct_breadcrumbs', '')",
+            "    raise",
         ]
 
         yield _block(lines)

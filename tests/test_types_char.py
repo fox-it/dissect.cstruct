@@ -185,12 +185,12 @@ def test_char_write_too_long(cs: cstruct, compiled: bool) -> None:
 
     assert cs.char.dumps(b"x") == b"x"
 
-    with pytest.raises(WriteError, match=r"^Expected a single character, got 2 instead\.$"):
+    with pytest.raises(WriteError, match=r"^Cannot write char: Expected a single character, got 2 instead\.$"):
         cs.char.dumps(b"xy")
 
     obj = cs.test(a=1, c=2)
     obj.b = b"xy"
-    with pytest.raises(WriteError, match=r"^Expected a single character, got 2 instead\.$"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.b: Expected a single character, got 2 instead\.$"):
         bytes(obj)
 
 
@@ -233,7 +233,9 @@ def test_char_struct_write(cs: cstruct, compiled: bool) -> None:
         obj.b = value
 
         hint = ", encode to bytes first" if isinstance(value, str) else ""
-        with pytest.raises(WriteError, match=rf"^Cannot write test: Expected bytes, got {type(value).__name__}{hint}$"):
+        with pytest.raises(
+            WriteError, match=rf"^Cannot write test\.b: Expected bytes, got {type(value).__name__}{hint}$"
+        ):
             bytes(obj)
 
 
@@ -266,12 +268,12 @@ def test_char_array_struct_write(cs: cstruct, compiled: bool) -> None:
     # Longer values aren't accepted
     obj = cs.test(a=1, c=2)
     obj.b = b"abcde"
-    with pytest.raises(WriteError, match="Expected static array size 4, got 5 instead"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.b: Expected static array size 4, got 5 instead\.$"):
         bytes(obj)
 
     obj = cs.test(a=1, b=b"abcd", c=2)
     obj.d = b"e"
-    with pytest.raises(WriteError, match="Expected static array size 0, got 1 instead"):
+    with pytest.raises(WriteError, match=r"^Cannot write test\.d: Expected static array size 0, got 1 instead\.$"):
         bytes(obj)
 
     # Writing doesn't convert values, e.g. strings must be encoded to bytes first
@@ -280,5 +282,7 @@ def test_char_array_struct_write(cs: cstruct, compiled: bool) -> None:
         obj.b = value
 
         hint = ", encode to bytes first" if isinstance(value, str) else ""
-        with pytest.raises(WriteError, match=rf"^Cannot write test: Expected bytes, got {type(value).__name__}{hint}$"):
+        with pytest.raises(
+            WriteError, match=rf"^Cannot write test\.b: Expected bytes, got {type(value).__name__}{hint}$"
+        ):
             bytes(obj)
