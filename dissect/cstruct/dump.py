@@ -7,7 +7,7 @@ import string
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal
 
-from dissect.cstruct.types.base import BaseArray, MetaType
+from dissect.cstruct.types.base import BaseArray, BaseType, MetaType
 from dissect.cstruct.types.pointer import Pointer
 from dissect.cstruct.types.structure import Structure, Union, UnionProxy
 
@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from dissect.cstruct.cstruct import AllowedEndianness
-    from dissect.cstruct.types.base import BaseType
 
 
 # Regular ANSI colors
@@ -517,7 +516,16 @@ def dumps(obj: BaseType, *, endian: AllowedEndianness | None = None) -> bytes:
 
     Returns:
         The raw bytes of this type.
+
+    Raises:
+        TypeError: If ``obj`` is not an instance of a cstruct type.
     """
-    if isinstance(obj, UnionProxy):
+    while isinstance(obj, UnionProxy):
         obj = obj.__target__
+
+    if not isinstance(obj, BaseType):
+        raise TypeError(
+            f"dumps() needs an instance of a cstruct type, got {type(obj).__name__!r}, use cls.dumps(value) instead"
+        )
+
     return MetaType.dumps(obj.__class__, obj, endian=endian)

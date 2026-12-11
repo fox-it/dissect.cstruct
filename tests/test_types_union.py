@@ -1053,7 +1053,9 @@ def test_union_in_union(cs: cstruct, compiled: bool) -> None:
 
 
 def test_union_asdict(cs: cstruct, compiled: bool) -> None:
-    """Test that asdict has all fields of a union, and unwraps the proxies of structures in (nested) unions."""
+    """Test that asdict has all fields of a union, and that asdict and dumps unwrap the proxies of structures in
+    (nested) unions.
+    """
     cdef = """
     struct inner {
         uint8   x;
@@ -1093,6 +1095,7 @@ def test_union_asdict(cs: cstruct, compiled: bool) -> None:
     assert asdict(obj) == {"u": test, "raw": 0x0201}
     assert asdict(obj.u.nested) == {"x": 1, "y": 2}
     assert json.dumps(obj.u.nested, cls=JSONEncoder) == '{"x": 1, "y": 2}'
+    assert dumps(obj.u.nested) == b"\x01\x02"
 
 
 def test_union_write_largest_field(cs: cstruct, compiled: bool) -> None:
