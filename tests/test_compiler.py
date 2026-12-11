@@ -10,6 +10,7 @@ import pytest
 
 from dissect.cstruct import compiler
 from dissect.cstruct.cstruct import cstruct
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import ExpressionParserError
 from dissect.cstruct.expression import Expression
 from dissect.cstruct.types import Packed
@@ -1288,7 +1289,7 @@ def test_native_alignment(endian: Endianness, compiled: bool) -> None:
     assert len(cs.test) == 15
 
     # Packing or unpacking multiple values at once shouldn't add padding to align them
-    buf = bytes(cs.uint8(1)) + bytes(cs.uint32(2)) + bytes(cs.uint16(3)) + bytes(cs.uint64(4))
+    buf = dumps(cs.uint8(1)) + dumps(cs.uint32(2)) + dumps(cs.uint16(3)) + dumps(cs.uint64(4))
     obj = cs.test(buf)
     assert obj.a == 1
     assert obj.b == 2

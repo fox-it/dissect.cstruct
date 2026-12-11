@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import WriteError
 
 if TYPE_CHECKING:
@@ -43,7 +44,7 @@ def test_leb128_read_write(cs: cstruct, type_name: str, buf: bytes, value: int) 
     type_ = cs.resolve(type_name)
 
     assert type_(buf) == value
-    assert bytes(type_(value)) == buf
+    assert dumps(type_(value)) == buf
     assert type_.write(io.BytesIO(), value) == len(buf)
 
 
@@ -125,7 +126,7 @@ def test_leb128_write_negatives(cs: cstruct) -> None:
     with pytest.raises(
         WriteError, match=r"^Cannot write uleb128: Attempt to encode a negative integer using unsigned LEB128 encoding$"
     ):
-        bytes(cs.uleb128(-2))
+        dumps(cs.uleb128(-2))
 
 
 def test_leb128_default(cs: cstruct) -> None:

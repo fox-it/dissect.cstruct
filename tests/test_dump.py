@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from dissect.cstruct import dump
-from dissect.cstruct.dump import dumpstruct, hexdump
+from dissect.cstruct.dump import dumps, dumpstruct, hexdump
 from tests.util import verify_compiled
 
 if TYPE_CHECKING:
@@ -434,6 +434,13 @@ def test_dumpstruct_invalid_args(cs: cstruct, compiled: bool) -> None:
     # Non-Structure type
     with pytest.raises(ValueError, match=re.escape(message)):
         dumpstruct(42)
+
+
+def test_dumps_invalid_args(cs: cstruct) -> None:
+    """Verify that a value that is not an instance of a cstruct type raises TypeError."""
+    message = "dumps() needs an instance of a cstruct type, got 'int', use cls.dumps(value) instead"
+    with pytest.raises(TypeError, match=f"^{re.escape(message)}$"):
+        dumps(cs.uint8(1) + 1)
 
 
 def test_dumpstruct_comprehensive(cs: cstruct, compiled: bool) -> None:

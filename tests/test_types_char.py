@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import WriteError
 from tests.util import NonSeekableStream, verify_compiled
 
@@ -20,7 +21,7 @@ def test_char_read(cs: cstruct) -> None:
 
 
 def test_char_write(cs: cstruct) -> None:
-    assert bytes(cs.char(b"A")) == b"A"
+    assert dumps(cs.char(b"A")) == b"A"
 
     # Writing doesn't convert values, e.g. an int
     with pytest.raises(WriteError, match=r"^Cannot write char: Expected bytes, got int$"):
@@ -77,9 +78,8 @@ def test_char_array(cs: cstruct) -> None:
 def test_char_array_write(cs: cstruct) -> None:
     buf = b"AAAA\x00"
 
-    assert bytes(cs.char[4](buf)) == b"AAAA"
-    assert bytes(cs.char[None](buf)) == b"AAAA"
-    assert cs.char[None].dumps(cs.char[None](buf)) == b"AAAA\x00"
+    assert dumps(cs.char[4](buf)) == b"AAAA"
+    assert dumps(cs.char[None](buf)) == b"AAAA\x00"
 
     # Writing doesn't convert values, e.g. a list
     with pytest.raises(WriteError, match=r"^Cannot write char\[4\]: Expected bytes, got list$"):

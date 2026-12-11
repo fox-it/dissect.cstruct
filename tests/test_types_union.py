@@ -9,6 +9,7 @@ import pytest
 
 from dissect.cstruct import compiler
 from dissect.cstruct.cstruct import cstruct
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import DefinitionError, WriteError
 from dissect.cstruct.types import structure
 from dissect.cstruct.types.base import Array, BaseType
@@ -148,7 +149,7 @@ def test_union_array_read(TestUnion: type[Union]) -> None:
     assert obj[1].a == 2
     assert obj[1].b == 2
 
-    assert bytes(obj) == buf
+    assert dumps(obj) == buf
     assert obj == [TestUnion(1), TestUnion(2)]
 
     obj = TestUnion[None](b"\x01\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00")
@@ -161,7 +162,7 @@ def test_union_array_write(TestUnion: type[Union]) -> None:
     obj = TestUnionArray([TestUnion(1), TestUnion(2)])
 
     assert len(obj) == 2
-    assert bytes(obj) == b"\x01\x00\x00\x00\x02\x00\x00\x00"
+    assert dumps(obj) == b"\x01\x00\x00\x00\x02\x00\x00\x00"
 
     obj = TestUnion[None]([TestUnion(1)])
     assert TestUnion[None].dumps(obj) == b"\x01\x00\x00\x00\x00\x00\x00\x00"
@@ -283,6 +284,7 @@ def test_union_definition_nested(cs: cstruct, compiled: bool) -> None:
     assert isinstance(obj.c.a, UnionProxy)
     assert len(obj.c.a) == 8
     assert bytes(obj.c.a) == b"holybeef"
+    assert dumps(obj.c.a) == b"holybeef"
     assert repr(obj.c.a) == "<__anonymous_0__ a=0x796c6f68 b=0x66656562>"
 
     assert obj.magic == b"zomg"
@@ -1051,7 +1053,9 @@ def test_union_in_union(cs: cstruct, compiled: bool) -> None:
 
 
 def test_union_asdict(cs: cstruct, compiled: bool) -> None:
-    """Test that asdict has all fields of a union, and unwraps the proxies of structures in (nested) unions."""
+    """Test that asdict has all fields of a union, and that asdict and dumps unwrap the proxies of structures in
+    (nested) unions.
+    """
     cdef = """
     struct inner {
         uint8   x;
@@ -1091,6 +1095,7 @@ def test_union_asdict(cs: cstruct, compiled: bool) -> None:
     assert asdict(obj) == {"u": test, "raw": 0x0201}
     assert asdict(obj.u.nested) == {"x": 1, "y": 2}
     assert json.dumps(obj.u.nested, cls=JSONEncoder) == '{"x": 1, "y": 2}'
+    assert dumps(obj.u.nested) == b"\x01\x02"
 
 
 def test_union_write_largest_field(cs: cstruct, compiled: bool) -> None:

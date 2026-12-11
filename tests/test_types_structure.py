@@ -3,6 +3,7 @@ from __future__ import annotations
 import inspect
 import json
 import re
+import sys
 from io import BytesIO
 from textwrap import dedent
 from types import MethodType
@@ -12,6 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from dissect.cstruct.cstruct import cstruct
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import DefinitionError, ResolveError, WriteError
 from dissect.cstruct.types import structure
 from dissect.cstruct.types.base import Array, BaseType
@@ -114,7 +116,7 @@ def test_structure_array_read(TestStruct: type[Structure]) -> None:
     assert obj[1].a == 3
     assert obj[1].b == 4
 
-    assert bytes(obj) == buf
+    assert dumps(obj) == buf
     assert obj == [TestStruct(1, 2), TestStruct(3, 4)]
 
     obj = TestStruct[None](b"\x01\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")
@@ -127,7 +129,7 @@ def test_structure_array_write(TestStruct: type[Structure]) -> None:
     obj = TestStructArray([TestStruct(1, 2), TestStruct(3, 4)])
 
     assert len(obj) == 2
-    assert bytes(obj) == b"\x01\x00\x00\x00\x02\x00\x00\x00\x03\x00\x00\x00\x04\x00\x00\x00"
+    assert dumps(obj) == b"\x01\x00\x00\x00\x02\x00\x00\x00\x03\x00\x00\x00\x04\x00\x00\x00"
 
     obj = TestStruct[None]([TestStruct(1, 2)])
     assert TestStruct[None].dumps(obj) == b"\x01\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
@@ -159,9 +161,6 @@ def test_structure_array_null_terminated(cs: cstruct, compiled: bool) -> None:
 
     obj = cs.bag(data + b"\x00" * 5)
     assert obj.keys == keys
-
-    # Like other null-terminated arrays, bytes() doesn't include the terminator
-    assert bytes(obj.keys) == data
 
     # Reading stops at the first empty key
     assert cs.bag(data[:5] + b"\x00" * 5 + data[5:]).keys == keys[:1]
@@ -1018,7 +1017,7 @@ def test_structure_init_convert(cs: cstruct, field: str, value: Any, expected: A
     obj = cs.test(x=value)
     assert type(obj.x) is cs.test.__members__["x"].type
     assert obj.x == expected
-    assert bytes(obj.x) == bytes(obj)
+    assert dumps(obj.x) == dumps(obj)
 
 
 @pytest.mark.parametrize(
@@ -2005,3 +2004,19 @@ def test_structure_method_name_conflict(cs: cstruct, compiled: bool, name: str) 
     assert getattr(obj, name) == 1
     assert bytes(obj) == b"\x01x\x00"
     assert len(obj) == 3
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="The buffer protocol of Python classes needs Python 3.12")
+def test_buffer(cs: cstruct) -> None:
+    """Test that instances support the buffer protocol, with the same bytes as ``bytes(obj)``."""
+    cdef = """
+    struct test {
+        uint8   a;
+        char    b[];
+    };
+    """
+    cs.load(cdef)
+
+    fh = BytesIO()
+    assert fh.write(cs.test(a=1, b=b"ab")) == 4
+    assert fh.getvalue() == b"\x01ab\x00"

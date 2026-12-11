@@ -99,11 +99,6 @@ class CharArray(bytes, BaseArray, metaclass=CharMetaType):
 
         return result
 
-    def __bytes__(self) -> bytes:
-        # A char array is a bytes object, so give its content without the null terminator, like bytes does.
-        # Python 3.11 and newer use bytes.__bytes__ without this, but 3.10 would use BaseType.__bytes__.
-        return bytes(memoryview(self))
-
     @classmethod
     def __default__(cls) -> Self:
         return bytes.__new__(cls, b"\x00" * (0 if cls.__dynamic__ or cls.__null_terminated__ else cls.__num_entries__))
@@ -151,9 +146,6 @@ class Char(bytes, BaseType, metaclass=CharMetaType):
             raise ValueError(f"Expected a single character, got {actual_size} instead.")
 
         return result or cls.__default__()
-
-    def __bytes__(self) -> bytes:
-        return bytes(memoryview(self))
 
     @classmethod
     def __default__(cls) -> Self:

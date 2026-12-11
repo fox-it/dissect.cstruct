@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import DefinitionError
 from tests.util import verify_compiled
 
@@ -58,9 +59,9 @@ def test_enum_read(TestEnum: type[Enum]) -> None:
 
 
 def test_enum_write(TestEnum: type[Enum]) -> None:
-    assert bytes(TestEnum.B) == b"\x02"
-    assert bytes(TestEnum(b"\x02")) == b"\x02"
-    assert bytes(TestEnum(2)) == b"\x02"
+    assert dumps(TestEnum.B) == b"\x02"
+    assert dumps(TestEnum(b"\x02")) == b"\x02"
+    assert dumps(TestEnum(2)) == b"\x02"
 
 
 def test_enum_array_read(TestEnum: type[Enum]) -> None:
@@ -69,9 +70,9 @@ def test_enum_array_read(TestEnum: type[Enum]) -> None:
 
 
 def test_enum_array_write(TestEnum: type[Enum]) -> None:
-    assert bytes(TestEnum[2]([TestEnum.B, TestEnum.C])) == b"\x02\x03"
+    assert dumps(TestEnum[2]([TestEnum.B, TestEnum.C])) == b"\x02\x03"
     assert TestEnum[None].dumps([TestEnum.B, TestEnum.C]) == b"\x02\x03\x00"
-    assert bytes(TestEnum[2]([2, 3])) == b"\x02\x03"
+    assert dumps(TestEnum[2]([2, 3])) == b"\x02\x03"
     assert TestEnum[None].dumps([2, 3]) == b"\x02\x03\x00"
 
 
@@ -88,7 +89,7 @@ def test_enum_alias(cs: cstruct) -> None:
 
     assert AliasEnum.B == AliasEnum.C
 
-    assert bytes(AliasEnum.B) == bytes(AliasEnum.C)
+    assert dumps(AliasEnum.B) == dumps(AliasEnum.C)
 
 
 def test_enum_bad_type(cs: cstruct) -> None:

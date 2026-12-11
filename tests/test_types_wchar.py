@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import WriteError
 from tests.util import NonSeekableStream, verify_compiled
 
@@ -38,8 +39,8 @@ def test_wchar_read(cs: cstruct, endian: str, buf: bytes) -> None:
 def test_wchar_write(cs: cstruct, endian: str, buf: bytes) -> None:
     cs.endian = endian
 
-    assert bytes(cs.wchar("A")) == buf
-    assert bytes(cs.wchar(buf)) == buf
+    assert dumps(cs.wchar("A")) == buf
+    assert dumps(cs.wchar(buf)) == buf
 
 
 @pytest.mark.parametrize(
@@ -69,11 +70,10 @@ def test_wchar_array(cs: cstruct, endian: str, buf: bytes) -> None:
 def test_wchar_array_write(cs: cstruct, endian: str, buf: bytes) -> None:
     cs.endian = endian
 
-    assert bytes(cs.wchar[4](buf)) == buf[:-2]
-    assert bytes(cs.wchar[4]("AAAA")) == buf[:-2]
-    assert bytes(cs.wchar[None](buf)) == buf[:-2]
-    assert bytes(cs.wchar[None]("AAAA")) == buf[:-2]
-    assert cs.wchar[None].dumps(cs.wchar[None](buf)) == buf
+    assert dumps(cs.wchar[4](buf)) == buf[:-2]
+    assert dumps(cs.wchar[4]("AAAA")) == buf[:-2]
+    assert dumps(cs.wchar[None](buf)) == buf
+    assert dumps(cs.wchar[None]("AAAA")) == buf
 
 
 def test_wchar_array_write_padding(cs: cstruct) -> None:

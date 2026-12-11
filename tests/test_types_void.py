@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 from typing import TYPE_CHECKING
 
+from dissect.cstruct.dump import dumps
 from tests.util import verify_compiled
 
 if TYPE_CHECKING:
@@ -21,7 +22,7 @@ def test_void_read(cs: cstruct) -> None:
 
 
 def test_void_write(cs: cstruct) -> None:
-    assert bytes(cs.void()) == b""
+    assert dumps(cs.void()) == b""
 
 
 def test_void_array_read(cs: cstruct) -> None:
@@ -34,8 +35,8 @@ def test_void_array_read(cs: cstruct) -> None:
 
 
 def test_void_array_write(cs: cstruct) -> None:
-    assert bytes(cs.void[4](b"AAAA")) == b""
-    assert bytes(cs.void[None](b"AAAA")) == b""
+    assert dumps(cs.void[4](b"AAAA")) == b""
+    assert dumps(cs.void[None](b"AAAA")) == b""
 
 
 def test_void_default(cs: cstruct) -> None:

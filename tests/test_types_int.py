@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import WriteError
 from tests.util import verify_compiled
 
@@ -57,7 +58,7 @@ def test_int_read_write(cs_int40: cstruct, endian: str, type_name: str, buf: byt
     int_type = cs_int40.resolve(type_name)
 
     assert int_type(buf) == value
-    assert bytes(int_type(value)) == buf
+    assert dumps(int_type(value)) == buf
 
 
 @pytest.mark.parametrize(
@@ -143,7 +144,7 @@ def test_int_eof(cs: cstruct) -> None:
 def test_int_range(cs: cstruct, size: int, signed: bool, value: int, buf: bytes) -> None:
     """Test that the lowest and highest value of an ``Int`` type are written."""
     int_type = cs._make_int_type("test", size, signed)
-    assert bytes(int_type(value)) == buf
+    assert dumps(int_type(value)) == buf
 
 
 @pytest.mark.parametrize(
@@ -165,7 +166,7 @@ def test_int_range_overflow(cs: cstruct, size: int, signed: bool, value: int) ->
     """Test that a value outside the range of an ``Int`` type raises an error when writing it."""
     int_type = cs._make_int_type("test", size, signed)
     with pytest.raises(WriteError, match=r"^Cannot write test: "):
-        bytes(int_type(value))
+        dumps(int_type(value))
 
 
 @pytest.mark.parametrize(

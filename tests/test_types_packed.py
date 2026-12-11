@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import WriteError
 from tests.util import verify_compiled
 
@@ -39,7 +40,7 @@ def test_packed_read_write(cs: cstruct, endian: str, type_name: str, buf: bytes,
     packed_type = cs.resolve(type_name)
 
     assert packed_type(buf) == value
-    assert bytes(packed_type(value)) == buf
+    assert dumps(packed_type(value)) == buf
 
 
 @pytest.mark.parametrize(
@@ -86,12 +87,12 @@ def test_packed_eof(cs: cstruct) -> None:
 
 
 def test_packed_range(cs: cstruct) -> None:
-    assert bytes(cs.float16(-65519.999999999996)) == b"\xff\xfb"
-    assert bytes(cs.float16(65519.999999999996)) == b"\xff\x7b"
+    assert dumps(cs.float16(-65519.999999999996)) == b"\xff\xfb"
+    assert dumps(cs.float16(65519.999999999996)) == b"\xff\x7b"
     with pytest.raises(WriteError, match=r"^Cannot write float16: "):
-        bytes(cs.float16(-65519.999999999997))
+        dumps(cs.float16(-65519.999999999997))
     with pytest.raises(WriteError, match=r"^Cannot write float16: "):
-        bytes(cs.float16(65519.999999999997))
+        dumps(cs.float16(65519.999999999997))
 
 
 @pytest.mark.parametrize(

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import io
 import re
-import sys
 from typing import TYPE_CHECKING, BinaryIO
 
 import pytest
 
+from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import ReadError, ResolveError, WriteError
 from dissect.cstruct.expression import Expression
 from dissect.cstruct.types.base import BaseArray, BaseType
@@ -20,7 +20,7 @@ def test_array_size_mismatch(cs: cstruct) -> None:
     with pytest.raises(WriteError):
         cs.uint8[2].dumps([1, 2, 3])
 
-    assert bytes(cs.uint8[2]([1, 2])) == b"\x01\x02"
+    assert dumps(cs.uint8[2]([1, 2])) == b"\x01\x02"
 
 
 def test_array_value(cs: cstruct) -> None:
@@ -110,25 +110,6 @@ def test_array_write_padding_dynamic_entries(cs: cstruct, compiled: bool) -> Non
         bytes(obj)
 
 
-def test_array_bytes_null_terminated(cs: cstruct) -> None:
-    """Test that ``bytes(obj)`` leaves out the null terminator of an array."""
-    cdef = """
-    struct point {
-        uint8 x;
-        uint8 y;
-    };
-    """
-    cs.load(cdef)
-
-    values = cs.uint16[None]([1, 2])
-    assert bytes(values) == b"\x01\x00\x02\x00"
-    assert cs.uint16[None].dumps(values) == b"\x01\x00\x02\x00\x00\x00"
-
-    points = cs.point[None]([cs.point(x=1, y=2)])
-    assert bytes(points) == b"\x01\x02"
-    assert cs.point[None].dumps(points) == b"\x01\x02\x00\x00"
-
-
 def test_array_large_count(cs: cstruct, compiled: bool) -> None:
     """Test that an array with a count beyond the end of the data raises an EOFError."""
     cdef = """
@@ -193,19 +174,19 @@ def test_eof(cs: cstruct, compiled: bool) -> None:
 
     test_char = cs.test_char(b"abc")
     assert test_char.data == b"abc"
-    assert bytes(test_char) == b"abc"
+    assert dumps(test_char) == b"abc"
 
     test_wchar = cs.test_wchar("abc".encode("utf-16-le"))
     assert test_wchar.data == "abc"
-    assert bytes(test_wchar) == "abc".encode("utf-16-le")
+    assert dumps(test_wchar) == "abc".encode("utf-16-le")
 
     test_packed = cs.test_packed(b"\x01\x00\x02\x00")
     assert test_packed.data == [1, 2]
-    assert bytes(test_packed) == b"\x01\x00\x02\x00"
+    assert dumps(test_packed) == b"\x01\x00\x02\x00"
 
     test_int = cs.test_int(b"\x01\x00\x00\x02\x00\x00")
     assert test_int.data == [1, 2]
-    assert bytes(test_int) == b"\x01\x00\x00\x02\x00\x00"
+    assert dumps(test_int) == b"\x01\x00\x00\x02\x00\x00"
 
     # A partial last element is a short read
     with pytest.raises(EOFError, match=r"^Read 1 bytes, but expected 2$"):
@@ -216,12 +197,12 @@ def test_eof(cs: cstruct, compiled: bool) -> None:
 
     test_enum = cs.test_enum(b"\x01\x00")
     assert test_enum.data == [cs.Test.A]
-    assert bytes(test_enum) == b"\x01\x00"
+    assert dumps(test_enum) == b"\x01\x00"
 
     test_eof_field = cs.test_eof_field(b"\x01a\x02")
     assert test_eof_field.data == b"a"
     assert test_eof_field.remainder == 2
-    assert bytes(test_eof_field) == b"\x01a\x02"
+    assert dumps(test_eof_field) == b"\x01a\x02"
 
 
 @pytest.mark.parametrize(
@@ -549,31 +530,3 @@ def test_array_multidimensional_write_padding(cs: cstruct, compiled: bool) -> No
 
     obj = cs.test(a=[[1], [2, 3]], b=[b"a", b"bc"], c=[cs.nested(a=5)], d=7)
     assert bytes(obj) == b"\x01\x00\x02\x03a\x00bc\x05\x00\x07"
-
-
-@pytest.mark.skipif(sys.version_info < (3, 12), reason="The buffer protocol of Python classes needs Python 3.12")
-def test_buffer(cs: cstruct) -> None:
-    """Test that instances support the buffer protocol, with the same bytes as ``bytes(obj)``."""
-    cdef = """
-    enum Test : uint16 {
-        A = 1
-    };
-
-    struct test {
-        uint8   a;
-        char    b[];
-    };
-    """
-    cs.load(cdef)
-
-    assert memoryview(cs.uint16(0x0102)).tobytes() == b"\x02\x01"
-    assert memoryview(cs.uint16[2]([1, 2])).tobytes() == b"\x01\x00\x02\x00"
-    assert memoryview(cs.Test.A).tobytes() == b"\x01\x00"
-    assert memoryview(cs.char[None](b"ab\x00")).tobytes() == b"ab"
-    assert memoryview(cs.char[4]([97, 98])).tobytes() == b"ab\x00\x00"
-    assert memoryview(cs.wchar[None]("ab")).tobytes() == b"a\x00b\x00"
-    assert memoryview(cs.uint16[None]([1, 2])).tobytes() == b"\x01\x00\x02\x00"
-
-    fh = io.BytesIO()
-    assert fh.write(cs.test(a=1, b=b"ab")) == 4
-    assert fh.getvalue() == b"\x01ab\x00"
