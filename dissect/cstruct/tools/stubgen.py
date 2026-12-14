@@ -5,6 +5,7 @@ import importlib
 import importlib.util
 import logging
 import textwrap
+from keyword import kwlist
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,16 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 log = logging.getLogger(__name__)
+
+
+def _comment_invalid_string(identifier: str, result_str: str) -> str:
+    """Returns a commented result if the identifier does not conform to the python spec.
+
+    This returns a commented version of `result_str` if it is a python keyword or an invalid python identifier.
+    """
+    if identifier in kwlist or not identifier.isidentifier():
+        return f"# {result_str}"
+    return result_str
 
 
 def load_module(path: Path, base: Path) -> ModuleType | None:
@@ -75,7 +86,7 @@ def generate_cstruct_stub(cs: cstruct, module_prefix: str = "", cls_name: str = 
     for name, value in cs.consts.items():
         if name in empty_cs.consts:
             continue
-        body.append(textwrap.indent(f"{name}: Literal[{value!r}] = ...", prefix=indent))
+        body.append(textwrap.indent(_comment_invalid_string(name, f"{name}: Literal[{value!r}] = ..."), prefix=indent))
 
     defined_names = set()
 
@@ -143,7 +154,9 @@ def generate_enum_stub(
     module_prefix: str = "",
 ) -> str:
     result = [f"class {name_prefix}{enum.__name__}({module_prefix}{enum.__base__.__name__}):"]
-    result.extend(f"    {key} = ..." for key in enum.__members__)
+    result.extend(
+        textwrap.indent(_comment_invalid_string(key, f"{key} = ..."), prefix="    ") for key in enum.__members__
+    )
     result.append("")
 
     return "\n".join(result)
