@@ -58,6 +58,15 @@ def test_enum_read(TestEnum: type[Enum]) -> None:
     assert TestEnum(b"\x02") == TestEnum.B
 
 
+def test_enum_changing_endian(cs: cstruct) -> None:
+    """Test that the endian argument is used when an enum or flag is read from data."""
+    TestEnum = cs._make_enum("Test", cs.uint16, {"A": 1})
+    TestFlag = cs._make_flag("TestFlag", cs.uint16, {"A": 1})
+
+    assert TestEnum(b"\x00\x01", endian=">") == TestEnum.A
+    assert TestFlag(b"\x00\x01", endian=">") == TestFlag.A
+
+
 def test_enum_write(TestEnum: type[Enum]) -> None:
     assert dumps(TestEnum.B) == b"\x02"
     assert dumps(TestEnum(b"\x02")) == b"\x02"

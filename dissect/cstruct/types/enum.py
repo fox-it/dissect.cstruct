@@ -42,8 +42,8 @@ class EnumMetaType(EnumMeta, MetaType):
                 value = cls.__type__.__default__()
 
             if not isinstance(value, int):
-                # value is a parsable value
-                value = cls.__type__(value)
+                # value is a parsable value, e.g. E(b"\x00\x01", endian=">")
+                value = cls.__type__(value, **kwargs)
 
             # Fast path for known values
             if type(value) is not cls and (member := cls._value2member_map_.get(value)) is not None:
