@@ -755,24 +755,23 @@ def test_cdef_defines(cs: cstruct) -> None:
 
 
 def test_endianness(cs: cstruct) -> None:
-    """Test that the endianness context manager works correctly."""
-    with cs.endianness(">") as big_endian_cs:
-        assert big_endian_cs.endian == ">"
-        assert big_endian_cs.uint32(b"\x00\x00\x00\x01") == 1
+    """Test that big_endian(), little_endian() and copy(endian=...) return a copy, and the original is unchanged."""
+    cs.load("struct test { uint16 a; };")
 
-        assert cs.endian == ">"
+    big = cs.big_endian()
+    assert big.endian == ">"
+    assert big.test(b"\x00\x01").a == 1
 
-    with cs.endianness("<") as little_endian_cs:
-        assert little_endian_cs.endian == "<"
-        assert little_endian_cs.uint32(b"\x01\x00\x00\x00") == 1
+    little = big.little_endian()
+    assert little.endian == "<"
+    assert little.test(b"\x01\x00").a == 1
 
-    with cs.big_endian() as big_endian_cs:
-        assert big_endian_cs.endian == ">"
-        assert big_endian_cs.uint32(b"\x00\x00\x00\x01") == 1
+    network = cs.copy(endian="network")
+    assert network.endian == "!"
+    assert network.test(b"\x00\x01").a == 1
 
-    with cs.little_endian() as little_endian_cs:
-        assert little_endian_cs.endian == "<"
-        assert little_endian_cs.uint32(b"\x01\x00\x00\x00") == 1
+    assert cs.endian == "<"
+    assert cs.test(b"\x01\x00").a == 1
 
 
 @pytest.mark.parametrize(
