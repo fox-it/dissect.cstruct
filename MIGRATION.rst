@@ -376,6 +376,10 @@ working. ``except EOFError`` also keeps working, because the new ``EOFError`` is
 Errors that changed
 ^^^^^^^^^^^^^^^^^^^
 
+v5 raises its own errors for the problems that normal use of dissect.cstruct can run into, instead of errors such as
+``struct.error`` that only show how it's implemented. Some of these changes also fix bugs, where v4 silently wrote
+wrong data:
+
 .. list-table::
    :header-rows: 1
 
