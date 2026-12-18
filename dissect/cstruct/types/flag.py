@@ -13,13 +13,16 @@ if TYPE_CHECKING:
 
 
 def _operator(op: Callable[[int, int], int], fallback: Callable[[Flag, int], Flag]) -> Callable[[Flag, int], Flag]:
-    """Create a flag operator with a fast path for integers and flags of the same class."""
+    """Create a flag operator with a fast path for integers and members of the same flag."""
 
     def method(self: Flag, other: int | Flag) -> Flag:
         if type(other) is self.__class__:
             value = op(self._value_, other._value_)
         elif isinstance(other, int) and not isinstance(other, _StdFlag):
             value = op(self._value_, other)
+        elif isinstance(other, Flag) and other.__original__ is self.__original__:
+            # E.g. a member of the same flag in a copy of the cstruct instance
+            value = op(self._value_, other._value_)
         else:
             return fallback(self, other)
 
@@ -34,7 +37,8 @@ class Flag(BaseType, IntFlag, metaclass=EnumMetaType):
     """Flag type supercharged with cstruct functionality.
 
     Flags are (mostly) compatible with the Python 3 standard library ``IntFlag`` with some notable differences:
-        - Flag members are only considered equal if the flag class is the same
+        - Flag members are only considered equal if they belong to the same flag, also in a copy of the cstruct
+          instance, e.g. ``cs.copy().Color.RED == cs.Color.RED``
 
     Flags can be made using any integer type.
 
@@ -81,7 +85,8 @@ class Flag(BaseType, IntFlag, metaclass=EnumMetaType):
 
     def __eq__(self, other: int | Flag) -> bool:
         if isinstance(other, Flag):
-            if other.__class__ is not self.__class__:
+            # The class is compared first, because that is faster than comparing the original flag
+            if other.__class__ is not self.__class__ and other.__original__ is not self.__original__:
                 return False
 
             # Python <= 3.10 compatibility
@@ -93,7 +98,14 @@ class Flag(BaseType, IntFlag, metaclass=EnumMetaType):
         return not self.__eq__(value)
 
     def __hash__(self) -> int:
-        return hash((self.__class__, self._name_, self._value_))
+        # Without the class, so that a member of a copy of the flag has the same hash
+        return hash((self._name_, self._value_))
+
+    def __contains__(self, other: Flag) -> bool:
+        # The standard library raises a TypeError for a member of another class, e.g. of a copy of the flag
+        if other.__class__ is self.__class__ or (isinstance(other, Flag) and other.__original__ is self.__original__):
+            return other._value_ & self._value_ == other._value_
+        return IntFlag.__contains__(self, other)
 
     # Faster implementations of the standard library Flag operators
     __and__ = _operator(operator.and_, IntFlag.__and__)

@@ -623,9 +623,9 @@ def test_copy(cs: cstruct, compiled: bool) -> None:
     assert cs_copy.Color.__type__ is cs_copy.uint16
     assert cs_copy.pointer is cs_copy.uint16
 
-    # Enum classes are copied and no longer compare against the original
-    assert cs_copy.Color.RED != cs.Color.RED
-    assert cs.Color.RED.value == cs_copy.Color.RED
+    # Enum classes are copied, and their members compare equal to the members of the original
+    assert cs_copy.Color is not cs.Color
+    assert cs_copy.Color.RED == cs.Color.RED
 
     cs_copy.endian = ">"
     assert cs.uint16(b"\x01\x00") == 1
@@ -635,6 +635,7 @@ def test_copy(cs: cstruct, compiled: bool) -> None:
     obj = cs_copy.node(b"\x00\x01\x00\x02")
     assert obj.color is cs_copy.Color.RED
     assert obj.color is not cs.Color.RED
+    assert obj.color == cs.Color.RED
     assert obj.next == 2
 
 

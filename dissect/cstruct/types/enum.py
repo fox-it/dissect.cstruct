@@ -22,6 +22,8 @@ _S = TypeVar("_S")
 
 class EnumMetaType(EnumMeta, MetaType):
     __type__: type[BaseType]
+    __original__: EnumMetaType
+    """The enum this enum is a copy of, or the enum itself. Their members compare equal."""
 
     @overload
     def __call__(cls, value: cstruct, name: str, type_: type[BaseType], *args, **kwargs) -> type[Enum]: ...
@@ -60,6 +62,7 @@ class EnumMetaType(EnumMeta, MetaType):
 
         enum_cls = super().__call__(name, *args, **kwargs)
         enum_cls.__cs__ = cs
+        enum_cls.__original__ = enum_cls
         enum_cls.__type__ = type_
         enum_cls.__size__ = type_.__size__
         enum_cls.__dynamic__ = type_.__dynamic__
@@ -86,9 +89,10 @@ class EnumMetaType(EnumMeta, MetaType):
     def __contains__(cls, value: Any) -> bool:
         # We used to let stdlib enum handle `__contains__``` but this commit is incompatible with our API:
         # https://github.com/python/cpython/commit/8a9aee71268c77867d3cc96d43cbbdcbe8c0e1e8
-        if isinstance(value, cls):
+        if isinstance(value, cls) or value in cls._value2member_map_:
             return True
-        return value in cls._value2member_map_
+        # E.g. a member of the same enum in a copy of the cstruct instance
+        return isinstance(type(value), EnumMetaType) and type(value).__original__ is cls.__original__
 
     def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> Self:
         return cls(cls.__type__._read(stream, context=context, endian=endian))
@@ -162,7 +166,8 @@ class Enum(BaseType, IntEnum, metaclass=EnumMetaType):
     Enums are (mostly) compatible with the Python 3 standard library ``IntEnum`` with some notable differences:
         - Duplicate members are their own unique member instead of being an alias
         - Non-existing values are allowed and handled similarly to ``IntFlag``: ``<Enum: 0>``
-        - Enum members are only considered equal if the enum class is the same
+        - Enum members are only considered equal if they belong to the same enum, also in a copy of the cstruct
+          instance, e.g. ``cs.copy().Color.RED == cs.Color.RED``
 
     Enums can be made using any integer type.
 
@@ -218,7 +223,8 @@ class Enum(BaseType, IntEnum, metaclass=EnumMetaType):
 
     def __eq__(self, other: int | Enum) -> bool:
         if isinstance(other, Enum):
-            if other.__class__ is not self.__class__:
+            # The class is compared first, because that is faster than comparing the original enum
+            if other.__class__ is not self.__class__ and other.__original__ is not self.__original__:
                 return False
 
             # Python <= 3.10 compatibility
@@ -230,7 +236,8 @@ class Enum(BaseType, IntEnum, metaclass=EnumMetaType):
         return not self.__eq__(value)
 
     def __hash__(self) -> int:
-        return hash((self.__class__, self._name_, self._value_))
+        # Without the class, so that a member of a copy of the enum has the same hash
+        return hash((self._name_, self._value_))
 
     @classmethod
     def _missing_(cls, value: int) -> Self:

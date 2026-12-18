@@ -177,18 +177,23 @@ assert cs.char[None](b"hello world!\x00") == b"hello world!"  # A list index of 
 ```
 
 ### Endianness
-A single read or write can use another endianness with the `endian` argument. To parse data of another endianness, such as a big endian file, make a copy with `copy(endian=...)`. The copy has its own types, so the original doesn't change.
+A single read or write can use another endianness with the `endian` argument. To parse data of another endianness, such as a big endian file, make a copy with `copy(endian=...)`. The copy has its own types, so the original doesn't change. Enum and flag members of the copy compare equal to those of the original.
 
 ```python
 from dissect.cstruct import cstruct, dumps
 
-cs = cstruct("struct header { uint16 version; };")
-assert cs.header(b"\x00\x01", endian=">").version == 1
+cs = cstruct("""
+enum Color : uint16 { RED = 1 };
+struct header { uint16 version; Color color; };
+""")
+assert cs.header(b"\x00\x01\x00\x01", endian=">").version == 1
 assert dumps(cs.uint16(1), endian=">") == b"\x00\x01"
 
 be = cs.copy(endian=">")
-assert be.header(b"\x00\x01").version == 1
-assert cs.header(b"\x01\x00").version == 1  # The original is unchanged
+header = be.header(b"\x00\x01\x00\x01")
+assert header.version == 1
+assert header.color == cs.Color.RED  # Enum members of the copy compare equal to those of the original
+assert cs.header(b"\x01\x00\x01\x00").version == 1  # The original is unchanged
 ```
 
 ### Creating values

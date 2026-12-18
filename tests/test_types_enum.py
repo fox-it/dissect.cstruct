@@ -526,3 +526,29 @@ def test_enum_int_type_array(cs: cstruct, compiled: bool) -> None:
     assert obj.b == [cs.Test.C, cs.Test(9)]
     assert obj.c == 3
     assert bytes(obj) == buf
+
+
+def test_enum_copy(cs: cstruct) -> None:
+    """Test that members of an enum in a copy of the cstruct instance compare and hash equal to the original's."""
+    cs.load("""
+    enum Test : uint16 { A = 1, B = 2 };
+    enum Other : uint16 { A = 1 };
+    """)
+    copy_a = cs.copy().Test.A
+    copy_copy_a = cs.copy().copy().Test.A
+
+    assert copy_a == cs.Test.A
+    assert copy_copy_a == cs.Test.A
+    assert copy_a == copy_copy_a
+    assert copy_a != cs.Test.B
+    assert copy_a != cs.Other.A
+    assert copy_a is not cs.Test.A
+    assert cs.copy().Test(1337) == cs.Test(1337)
+
+    assert copy_a in cs.Test
+    assert cs.Test.A in type(copy_a)
+    assert cs.Other.A not in type(copy_a)
+
+    assert hash(copy_a) == hash(cs.Test.A)
+    assert {cs.Test.A: "A"}[copy_a] == "A"
+    assert copy_a in {cs.Test.A}

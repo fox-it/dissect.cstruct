@@ -266,6 +266,8 @@ class cstruct:
             factory = self._make_flag if issubclass(type_, Flag) else self._make_enum
             values = {name: member.value for name, member in type_.__members__.items()}
             copies[type_] = factory(type_.__name__, self._copy_type(type_.__type__, copies), values)
+            # Members of the copy compare equal to the members of the original
+            copies[type_].__original__ = type_.__original__
             return copies[type_]
 
         # A type is registered before its subclasses, e.g. a declarative structure, so the copy of its base exists
