@@ -533,6 +533,23 @@ You don't need these to upgrade, but they can replace code you wrote yourself:
   little-endian in v4.6 and v4.7. In v5 it raises a ``LexerError``.
 
 - ``dissect.cstruct.declarative`` defines structures and unions as Python classes with type annotations.
+  The classes are regular structures, so they can be read, written and used in C-like definitions:
+
+  .. code-block:: python
+
+      from dissect.cstruct.declarative import Struct, char, uint8, uint32
+
+      # struct header { char magic[4]; uint32 size; uint8 data[size]; };
+      class Header(Struct):
+          magic: char[4]
+          size: uint32
+          data: uint8["size"]  # array sizes can refer to other fields
+
+      header = Header(b"MZ\x00\x00\x02\x00\x00\x00\x01\x02")
+      header.data  # [1, 2]
+
+  See the README for bit fields, pointers, unions and more.
+
 - ``asdict(obj)`` and ``asjson(obj)`` convert a structure to a dict or a JSON string, and ``JSONEncoder`` encodes
   structures inside other data with ``json.dumps()``.
 - ``dumpstruct(obj, output="dict")`` or ``output="json"`` returns all fields with their offset, size and value.
