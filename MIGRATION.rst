@@ -260,13 +260,13 @@ Functions and attributes
      - removed, see `Lookups ($name = {...}) are removed`_
    * - ``union._buf``, ``union._endian`` (internal attributes of a union instance)
      - ``union.__buf__``, ``union.__endian__``
-   * - ``hexdump()`` and ``dumpstruct()`` accepted positional arguments, e.g. ``hexdump(data, None, 0x10)`` and
-       ``dumpstruct(obj, None, 0, False, "string")``
-     - use keyword arguments, e.g. ``hexdump(data, offset=0x10)`` and
-       ``dumpstruct(obj, color=False, output="string")``
-
-.. TODO: Check with the maintainers whether hexdump/dumpstruct argument changes should be in the CHANGELOG too.
-   They aren't mentioned there yet.
+   * - ``hexdump()`` accepted positional arguments after ``data``, e.g. ``hexdump(data, None, 0x10)``
+     - keyword arguments only, e.g. ``hexdump(data, offset=0x10)``. Positional arguments raise a ``TypeError``.
+   * - ``dumpstruct(obj, data, offset, color, output)``
+     - ``dumpstruct(obj, data, offset, color, autoskip, output)``, so pass ``output`` as a keyword, e.g.
+       ``dumpstruct(obj, color=False, output="string")``. A positional ``output`` such as
+       ``dumpstruct(obj, None, 0, False, "string")`` is taken as ``autoskip`` without an error, and the result is
+       printed instead of returned.
 
 Exceptions
 ^^^^^^^^^^
@@ -507,6 +507,9 @@ Behaviour changes and bug fixes
 - A ``wchar`` string can hold a lone surrogate. |bug| In v4 reading one raised a ``UnicodeDecodeError`` for the whole
   structure. The bytes are written back as they were stored.
 - Structures are compiled on first use instead of during ``load``, which makes loading faster.
+- ``hexdump()`` prints with colors by default. Pass ``pretty=False`` or set the ``NO_COLOR`` environment variable for
+  the plain output of v4, e.g. when the output goes to a log file. ``output="string"`` and ``output="generator"``
+  have no colors, unless you pass ``pretty=True``.
 - Writing an array with fewer entries than its fixed size pads it with default values, also when the value was set
   as an attribute. |bug| In v4, an array of a fixed-size type, e.g. ``uint16 values[4]``, raised an ``ArraySizeError``,
   and an array of a dynamic-size type, e.g. ``uleb128 values[4]``, wrote only the given entries and moved the fields
@@ -592,14 +595,15 @@ You don't need these to upgrade, but they can replace code you wrote yourself:
           char name[4];
       };
 
-- ``hexdump(data, autoskip=True)`` and ``dumpstruct(obj, autoskip=True)`` replace repeated lines with a single
-  ``*``, like ``hexdump -C``:
+- ``hexdump(data, autoskip=True)`` and ``dumpstruct(obj, autoskip=True)`` replace a run of lines with only null bytes
+  with a single ``*``, after the first line of the run:
 
   .. code-block:: text
 
-      00000000  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00   ................
+      00000000  61 61 61 61 61 61 61 61  61 61 61 61 61 61 61 61   aaaaaaaaaaaaaaaa
+      00000010  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00   ................
       *
-      00000040  61 62                                              ab
+      00000050  61 62                                              ab
 
 - ``f16``, ``f32`` and ``f64`` unpack floats from bytes and ``pf16``, ``pf32`` and ``pf64`` pack them, like ``u32``
   and ``p32`` do for integers.
