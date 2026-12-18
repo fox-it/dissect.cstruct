@@ -353,8 +353,7 @@ These methods and classes are deprecated too:
      - none, structures and unions read and write their bit fields themselves
      -
 
-``dumps(obj)`` and ``cls.dumps(obj)`` include the null terminator of a null-terminated array, e.g. ``char name[]``,
-like ``obj.dumps()`` did. ``dumps`` can be imported from ``dissect.cstruct``.
+``dumps`` can be imported from ``dissect.cstruct``.
 
 
 Errors
