@@ -234,8 +234,8 @@ class Enum(BaseType, IntEnum, metaclass=EnumMetaType):
         return not self.__eq__(value)
 
     def __hash__(self) -> int:
-        # Without the class, so that a member of a copied enum has the same hash
-        return hash((self._name_, self._value_))
+        # The original enum instead of the class, so that a member of a copied enum has the same hash
+        return hash((self.__original__, self._name_, self._value_))
 
     @classmethod
     def _missing_(cls, value: int) -> Self:

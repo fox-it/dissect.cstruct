@@ -96,8 +96,8 @@ class Flag(BaseType, IntFlag, metaclass=EnumMetaType):
         return not self.__eq__(value)
 
     def __hash__(self) -> int:
-        # Without the class, so that a member of a copy of the flag has the same hash
-        return hash((self._name_, self._value_))
+        # The original flag instead of the class, so that a member of a copied flag has the same hash
+        return hash((self.__original__, self._name_, self._value_))
 
     def __contains__(self, other: Flag) -> bool:
         # The standard library raises a TypeError for a member of another class, e.g. of a copy of the flag
