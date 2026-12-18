@@ -277,9 +277,7 @@ Deprecated attributes
 ---------------------
 
 Most attributes of types are renamed to dunder names, so they can't clash with the names of fields.
-The old names still work in v5, but give a ``DeprecationWarning``. They will be removed in a future version.
-
-.. TODO: Name the version in which the deprecated attributes will be removed.
+The old names still work in v5, but give a ``DeprecationWarning``. They will be removed in v5.2.
 
 .. list-table::
    :header-rows: 1
