@@ -467,8 +467,9 @@ works in v5.
 Creating values
 ^^^^^^^^^^^^^^^
 
-A type creates a value like its Python base type does, and a structure or union converts the values of its fields in
-the same way. Bytes and file-like objects are parsed instead:
+A type creates a value like its Python base type does, and parses bytes and file-like objects. A structure or union
+converts the values of its fields in the same way, so a field gets the same value as when you call its type yourself,
+e.g. ``cs.header(values=b"\x01\x02").values`` and ``cs.uint8[2](b"\x01\x02")`` are both ``[1, 2]``:
 
 .. list-table::
    :header-rows: 1
