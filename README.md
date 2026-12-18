@@ -177,7 +177,7 @@ assert cs.char[None](b"hello world!\x00") == b"hello world!"  # A list index of 
 ```
 
 ### Endianness
-A single read or write can use another endianness with the `endian` argument. You can also make a copy of the entire cstruct instance with `copy(endian=...)`. The copy has its own types, so the original doesn't change. Enum and flag members of the copy compare equal to those of the original.
+A single read or write can use another endianness with the `endian` argument. You can also make a copy of the entire cstruct instance with `copy(endian=...)`. The copy has its own types, so the original doesn't change. Enum and flag members of the copy compare equal to those of the original, and are instances of the original enum or flag.
 
 ```python
 from dissect.cstruct import cstruct, dumps
@@ -193,6 +193,7 @@ be = cs.copy(endian=">")
 header = be.header(b"\x00\x01\x00\x01")
 assert header.version == 1
 assert header.color == cs.Color.RED  # Enum members of the copy compare equal to those of the original
+assert isinstance(header.color, cs.Color)
 assert cs.header(b"\x01\x00\x01\x00").version == 1  # The original is unchanged
 ```
 

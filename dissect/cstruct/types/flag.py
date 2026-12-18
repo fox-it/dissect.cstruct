@@ -20,7 +20,7 @@ def _operator(op: Callable[[int, int], int], fallback: Callable[[Flag, int], Fla
             value = op(self._value_, other._value_)
         elif isinstance(other, int) and not isinstance(other, _StdFlag):
             value = op(self._value_, other)
-        elif isinstance(other, Flag) and other.__original__ is self.__original__:
+        elif issubclass(type(other), Flag) and other.__original__ is self.__original__:
             # E.g. a member of the same flag in a copied cstruct instance
             value = op(self._value_, other._value_)
         else:
@@ -83,7 +83,7 @@ class Flag(BaseType, IntFlag, metaclass=EnumMetaType):
             return result
 
     def __eq__(self, other: int | Flag) -> bool:
-        if isinstance(other, Flag):
+        if issubclass(type(other), Flag):
             if other.__class__ is not self.__class__ and other.__original__ is not self.__original__:
                 return False
 
@@ -100,8 +100,10 @@ class Flag(BaseType, IntFlag, metaclass=EnumMetaType):
         return hash((self.__original__, self._name_, self._value_))
 
     def __contains__(self, other: Flag) -> bool:
-        # The standard library raises a TypeError for a member of another class, e.g. of a copy of the flag
-        if other.__class__ is self.__class__ or (isinstance(other, Flag) and other.__original__ is self.__original__):
+        # Faster than the standard library, which checks a member of a copied flag with the slower isinstance()
+        if other.__class__ is self.__class__ or (
+            issubclass(type(other), Flag) and other.__original__ is self.__original__
+        ):
             return other._value_ & self._value_ == other._value_
         return IntFlag.__contains__(self, other)
 

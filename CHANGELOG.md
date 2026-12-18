@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `asdict()` returns the field values of a structure or union as a dict, with nested structures as dicts and arrays as lists. `asjson()` returns them as a JSON string, with bytes as base64 and enum members as numbers. `JSONEncoder` encodes structures as part of other data with `json.dumps()`.
 - `sizeof` and `offsetof` in expressions accept a type name like the type of a field, e.g. `sizeof(struct header *[4])`. An argument that isn't a type name raises an `ExpressionParserError` when the expression is created.
 - `dumps(obj)` returns the bytes of an instance of any type, e.g. `dumps(cs.uint16(1))` is `b"\x01\x00"`.
-- `copy()` method (and `copy.copy()`) to copy a `cstruct` instance with its types, constants and settings. Changes to the copy, such as new definitions or a different endianness, don't affect the original. Enum and flag members of a copy compare and hash equal to those of the original, e.g. `c2.Color.RED == cs.Color.RED`, but they are separate objects: `c2.Color.RED is not cs.Color.RED`.
+- `copy()` method (and `copy.copy()`) to copy a `cstruct` instance with its types, constants and settings. Changes to the copy, such as new definitions or a different endianness, don't affect the original. Enum and flag members of a copy compare and hash equal to those of the original and are instances of the original enum, e.g. `c2.Color.RED == cs.Color.RED` and `isinstance(c2.Color.RED, cs.Color)`, but they are separate objects: `c2.Color.RED is not cs.Color.RED`.
 - `copy(endian=...)` returns a copy with that endianness, e.g. `cs.copy(endian=">").uint16(b"\x00\x01")` is 1.
 
 ### Changed

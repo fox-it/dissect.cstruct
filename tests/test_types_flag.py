@@ -357,6 +357,8 @@ def test_flag_copy(cs: cstruct) -> None:
     assert Test.A != cs.Other.A
     assert hash(Test.A | Test.B) == hash(cs.Test.A | cs.Test.B)
     assert {cs.Test.A: "A"}[Test.A] == "A"
+    assert isinstance(Test.A | Test.B, cs.Test)
+    assert not isinstance(Test.A, cs.Other)
 
     assert cs.Test.A in Test.A | Test.B
     assert Test.A in cs.Test.A | cs.Test.B

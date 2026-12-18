@@ -8,6 +8,7 @@ import pytest
 
 from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import DefinitionError
+from dissect.cstruct.types.flag import Flag
 from tests.util import verify_compiled
 
 if TYPE_CHECKING:
@@ -548,6 +549,12 @@ def test_enum_copy(cs: cstruct) -> None:
     assert copy_a in cs.Test
     assert cs.Test.A in type(copy_a)
     assert cs.Other.A not in type(copy_a)
+
+    assert isinstance(copy_a, cs.Test)
+    assert isinstance(cs.Test.A, type(copy_a))
+    assert not isinstance(cs.Other.A, type(copy_a))
+    assert not isinstance(1, cs.Test)
+    assert not isinstance(copy_a, Flag)
 
     assert hash(copy_a) == hash(cs.Test.A)
     assert {cs.Test.A: "A"}[copy_a] == "A"

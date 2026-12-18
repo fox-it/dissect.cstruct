@@ -89,10 +89,18 @@ class EnumMetaType(EnumMeta, MetaType):
     def __contains__(cls, value: Any) -> bool:
         # We used to let stdlib enum handle `__contains__``` but this commit is incompatible with our API:
         # https://github.com/python/cpython/commit/8a9aee71268c77867d3cc96d43cbbdcbe8c0e1e8
-        if isinstance(value, cls) or value in cls._value2member_map_:
+        if type(value) is cls or value in cls._value2member_map_:
             return True
         # E.g. a member of the same enum in a copied cstruct instance
-        return isinstance(type(value), EnumMetaType) and type(value).__original__ is cls.__original__
+        return isinstance(value, cls)
+
+    def __instancecheck__(cls, instance: Any) -> bool:
+        # A member of the same enum in a copied cstruct instance is an instance too.
+        # This is slower than the default check, so code that runs often uses issubclass(type(x), ...) instead.
+        return type.__instancecheck__(cls, instance) or (
+            isinstance(type(instance), EnumMetaType)
+            and type(instance).__original__ is getattr(cls, "__original__", None)
+        )
 
     def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> Self:
         return cls(cls.__type__._read(stream, context=context, endian=endian))
@@ -221,7 +229,7 @@ class Enum(BaseType, IntEnum, metaclass=EnumMetaType):
             return f"{base}{value}"
 
     def __eq__(self, other: int | Enum) -> bool:
-        if isinstance(other, Enum):
+        if issubclass(type(other), Enum):
             if other.__class__ is not self.__class__ and other.__original__ is not self.__original__:
                 return False
 
