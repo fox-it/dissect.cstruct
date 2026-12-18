@@ -576,8 +576,6 @@ You don't need these to upgrade, but they can replace code you wrote yourself:
   the same instance in the meantime sees the other endianness too. For a parser that needs its own endianness
   for longer, use ``endian=`` or a copy of the instance, see ``cs.copy()`` below.
 
-  .. TODO: Update this when fox-it/dissect.cstruct#197 is decided, e.g. if the context managers return a copy.
-
 - ``cs.cdef()`` and ``cls.cdef()`` give the C definition of everything that's loaded, or of a single type.
   Constants are already filled in, so ``char name[MAX];`` becomes ``char name[4];``:
 
