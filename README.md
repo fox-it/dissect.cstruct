@@ -176,6 +176,21 @@ assert cs.uint24[2](b"\x01\x00\x00\x02\x00\x00") == [1, 2]  # You can also parse
 assert cs.char[None](b"hello world!\x00") == b"hello world!"  # A list index of None means null terminated
 ```
 
+### Endianness
+A single read or write can use another endianness with the `endian` argument. To parse data of another endianness, such as a big endian file, make a copy with `copy(endian=...)`. The copy has its own types, so the original doesn't change.
+
+```python
+from dissect.cstruct import cstruct, dumps
+
+cs = cstruct("struct header { uint16 version; };")
+assert cs.header(b"\x00\x01", endian=">").version == 1
+assert dumps(cs.uint16(1), endian=">") == b"\x00\x01"
+
+be = cs.copy(endian=">")
+assert be.header(b"\x00\x01").version == 1
+assert cs.header(b"\x01\x00").version == 1  # The original is unchanged
+```
+
 ### Creating values
 A type creates a value like its Python base type does, e.g. `int` for `uint32` and `list` for arrays. Bytes-like and file-like objects are parsed instead.
 

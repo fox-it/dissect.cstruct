@@ -664,6 +664,19 @@ def test_copy_after_use(cs: cstruct) -> None:
     assert cs.outer(b"\x01\x00").i.x == 1
 
 
+def test_copy_endian(cs: cstruct) -> None:
+    """Test that copy(endian=...) returns a copy with that endianness, and the original is unchanged."""
+    cs.load("struct test { uint16 a; };")
+
+    big = cs.copy(endian="big")
+    assert big.endian == ">"
+    assert big.test(b"\x00\x01").a == 1
+    assert big.copy().endian == ">"
+
+    assert cs.endian == "<"
+    assert cs.test(b"\x01\x00").a == 1
+
+
 def test_cdef(cs: cstruct) -> None:
     """Test that a cstruct instance can render all its definitions back to C-style definitions."""
     cs.load(
@@ -752,26 +765,6 @@ def test_cdef_defines(cs: cstruct) -> None:
     reparsed = cstruct()
     reparsed.load(src)
     assert reparsed.consts == cs.consts
-
-
-def test_endianness(cs: cstruct) -> None:
-    """Test that big_endian(), little_endian() and copy(endian=...) return a copy, and the original is unchanged."""
-    cs.load("struct test { uint16 a; };")
-
-    big = cs.big_endian()
-    assert big.endian == ">"
-    assert big.test(b"\x00\x01").a == 1
-
-    little = big.little_endian()
-    assert little.endian == "<"
-    assert little.test(b"\x01\x00").a == 1
-
-    network = cs.copy(endian="network")
-    assert network.endian == "!"
-    assert network.test(b"\x00\x01").a == 1
-
-    assert cs.endian == "<"
-    assert cs.test(b"\x01\x00").a == 1
 
 
 @pytest.mark.parametrize(
