@@ -17,6 +17,12 @@ Most v4 code keeps working. In short:
 - Errors are raised for invalid definitions and values that v4 accepted, and the exceptions have a new hierarchy,
   see `Errors`_.
 
+v5 also fixes many bugs and cases of undefined behaviour, so it does what you'd expect where v4 silently gave wrong
+results. Code that relied on such behaviour, often without noticing, needs to change. These changes are marked with
+|bug| in this guide.
+
+.. |bug| replace:: :sup:`bug`
+
 .. TODO: Link the v5 release notes here once v5 is released.
 
 
@@ -41,11 +47,11 @@ If your project has to work with both v4 and v5 for a while, prefer the names th
      - ``cls.__fields__`` (a list of fields in both versions)
    * - ``obj.dumps()``, ``obj.write(fh)``
      - ``cls.dumps(obj)``, ``cls.write(fh, obj)``
-   * - ``cs.char(0x41)``
+   * - ``cs.char(0x41)`` |bug|
      - ``b"A"``
-   * - A ``str`` for a ``char`` field, e.g. ``name="abcd"``
+   * - A ``str`` for a ``char`` field, e.g. ``name="abcd"`` |bug|
      - ``name=b"abcd"``
-   * - Bytes as the value of a ``uint8`` array, e.g. ``obj.values = b"\x01\x02"`` for ``uint8 values[2];``
+   * - Bytes as the value of a ``uint8`` array, e.g. ``obj.values = b"\x01\x02"`` for ``uint8 values[2];`` |bug|
      - A list, e.g. ``obj.values = [1, 2]`` or ``list(b"\x01\x02")``, see `Writing doesn't convert values`_
    * - ``hexdump(data, None, 0, "", "string")``
      - ``hexdump(data, output="string")`` (keyword arguments)
@@ -390,16 +396,16 @@ wrong data:
      - ``struct.error``
      - ``WriteError``, with the ``struct.error`` as its cause
    * - A value that is longer than its static array, e.g. ``"a😀"`` for ``wchar s[2]``, because a surrogate pair
-       such as an emoji takes two entries
+       such as an emoji takes two entries |bug|
      - written as is, moving the fields after it
      - ``WriteError``
-   * - More than one character for a ``char`` or ``wchar``
+   * - More than one character for a ``char`` or ``wchar`` |bug|
      - written as is, moving the fields after it
      - ``WriteError``
-   * - Writing an object that misses a field
+   * - Writing an object that misses a field |bug|
      - writes the default value
      - ``WriteError``
-   * - ``write()`` to an object that isn't a stream
+   * - ``write()`` to an object that isn't a stream |bug|
      - ``AttributeError``
      - ``TypeError``
    * - Arithmetic errors in expressions while reading, e.g. a division by zero
@@ -433,8 +439,8 @@ works in both versions:
     header.name = "abcd"
     bytes(header)            # v5: WriteError: Cannot write header.name: Expected bytes, got str, encode to bytes first
 
-An ``int`` creates a single character: ``cs.char(0x41)`` is ``b"A"``. In v4 it gave 65 null bytes, so use ``b"A"``
-in code that supports both versions.
+An ``int`` creates a single character: ``cs.char(0x41)`` is ``b"A"``. In v4 it gave 65 null bytes |bug|, so use
+``b"A"`` in code that supports both versions.
 
 Writing doesn't convert values
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -449,8 +455,8 @@ converted some values while writing them, v5 raises a ``WriteError``:
     header.values = b"\x01\x02"     # v5: WriteError: Cannot write header.values: Expected a list, got bytes
     cs.uint8[2].dumps(b"\x01\x02")  # v5: WriteError: Cannot write uint8[2]: Expected a list, got bytes
 
-In v4, bytes only worked for arrays of a 1-byte type such as ``uint8``, because each byte became one entry. For
-other arrays, e.g. ``uint16 words[2]``, bytes already failed in v4.
+In v4, bytes only worked for arrays of a 1-byte type such as ``uint8``, because each byte became one entry |bug|.
+For other arrays, e.g. ``uint16 words[2]``, bytes already failed in v4.
 
 Convert the value first. These work in both versions:
 
@@ -493,20 +499,20 @@ e.g. ``cs.header(values=b"\x01\x02").values`` and ``cs.uint8[2](b"\x01\x02")`` a
 The README has the full rules, in the section "Creating values".
 
 
-Behaviour changes
------------------
+Behaviour changes and bug fixes
+-------------------------------
 
-- Structures and unions no longer share nested structures and arrays between their default values.
+- Structures and unions no longer share nested structures and arrays between their default values. |bug|
   In v4, changing a nested default in one instance could change it in another.
-- A plain integer can be written to an enum or flag field. In v4 this raised an ``AttributeError``.
-- A ``wchar`` string can hold a lone surrogate. In v4 reading one raised a ``UnicodeDecodeError`` for the whole
+- A plain integer can be written to an enum or flag field. In v4 this raised an ``AttributeError``. |bug|
+- A ``wchar`` string can hold a lone surrogate. |bug| In v4 reading one raised a ``UnicodeDecodeError`` for the whole
   structure. The bytes are written back as they were stored.
 - Structures are compiled on first use instead of during ``load``, which makes loading faster.
 - Writing an array with fewer entries than its fixed size pads it with default values, also when the value was set
-  as an attribute. In v4, an array of a fixed-size type, e.g. ``uint16 values[4]``, raised an ``ArraySizeError``,
+  as an attribute. |bug| In v4, an array of a fixed-size type, e.g. ``uint16 values[4]``, raised an ``ArraySizeError``,
   and an array of a dynamic-size type, e.g. ``uleb128 values[4]``, wrote only the given entries and moved the fields
   after it.
-- ``cls.write()`` returns the number of bytes written, including padding and bit fields. In v4 it could return
+- ``cls.write()`` returns the number of bytes written, including padding and bit fields. |bug| In v4 it could return
   less, e.g. ``5`` for a 12-byte aligned structure with bit fields.
 
 
