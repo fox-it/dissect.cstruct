@@ -91,7 +91,7 @@ class EnumMetaType(EnumMeta, MetaType):
         # https://github.com/python/cpython/commit/8a9aee71268c77867d3cc96d43cbbdcbe8c0e1e8
         if isinstance(value, cls) or value in cls._value2member_map_:
             return True
-        # E.g. a member of the same enum in a copy of the cstruct instance
+        # E.g. a member of the same enum in a copied cstruct instance
         return isinstance(type(value), EnumMetaType) and type(value).__original__ is cls.__original__
 
     def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> Self:
@@ -166,8 +166,7 @@ class Enum(BaseType, IntEnum, metaclass=EnumMetaType):
     Enums are (mostly) compatible with the Python 3 standard library ``IntEnum`` with some notable differences:
         - Duplicate members are their own unique member instead of being an alias
         - Non-existing values are allowed and handled similarly to ``IntFlag``: ``<Enum: 0>``
-        - Enum members are only considered equal if they belong to the same enum, also in a copy of the cstruct
-          instance, e.g. ``cs.copy().Color.RED == cs.Color.RED``
+        - Enum members are only considered equal if they belong to the same enum, also in a copied cstruct instance.
 
     Enums can be made using any integer type.
 
@@ -223,7 +222,6 @@ class Enum(BaseType, IntEnum, metaclass=EnumMetaType):
 
     def __eq__(self, other: int | Enum) -> bool:
         if isinstance(other, Enum):
-            # The class is compared first, because that is faster than comparing the original enum
             if other.__class__ is not self.__class__ and other.__original__ is not self.__original__:
                 return False
 
@@ -236,7 +234,7 @@ class Enum(BaseType, IntEnum, metaclass=EnumMetaType):
         return not self.__eq__(value)
 
     def __hash__(self) -> int:
-        # Without the class, so that a member of a copy of the enum has the same hash
+        # Without the class, so that a member of a copied enum has the same hash
         return hash((self._name_, self._value_))
 
     @classmethod

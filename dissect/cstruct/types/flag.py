@@ -21,7 +21,7 @@ def _operator(op: Callable[[int, int], int], fallback: Callable[[Flag, int], Fla
         elif isinstance(other, int) and not isinstance(other, _StdFlag):
             value = op(self._value_, other)
         elif isinstance(other, Flag) and other.__original__ is self.__original__:
-            # E.g. a member of the same flag in a copy of the cstruct instance
+            # E.g. a member of the same flag in a copied cstruct instance
             value = op(self._value_, other._value_)
         else:
             return fallback(self, other)
@@ -37,8 +37,7 @@ class Flag(BaseType, IntFlag, metaclass=EnumMetaType):
     """Flag type supercharged with cstruct functionality.
 
     Flags are (mostly) compatible with the Python 3 standard library ``IntFlag`` with some notable differences:
-        - Flag members are only considered equal if they belong to the same flag, also in a copy of the cstruct
-          instance, e.g. ``cs.copy().Color.RED == cs.Color.RED``
+        - Flag members are only considered equal if they belong to the same flag, also in a copied cstruct instance.
 
     Flags can be made using any integer type.
 
@@ -85,7 +84,6 @@ class Flag(BaseType, IntFlag, metaclass=EnumMetaType):
 
     def __eq__(self, other: int | Flag) -> bool:
         if isinstance(other, Flag):
-            # The class is compared first, because that is faster than comparing the original flag
             if other.__class__ is not self.__class__ and other.__original__ is not self.__original__:
                 return False
 

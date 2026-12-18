@@ -177,7 +177,7 @@ assert cs.char[None](b"hello world!\x00") == b"hello world!"  # A list index of 
 ```
 
 ### Endianness
-A single read or write can use another endianness with the `endian` argument. To parse data of another endianness, such as a big endian file, make a copy with `copy(endian=...)`. The copy has its own types, so the original doesn't change. Enum and flag members of the copy compare equal to those of the original.
+A single read or write can use another endianness with the `endian` argument. You can also make a copy of the entire cstruct instance with `copy(endian=...)`. The copy has its own types, so the original doesn't change. Enum and flag members of the copy compare equal to those of the original.
 
 ```python
 from dissect.cstruct import cstruct, dumps

@@ -516,10 +516,6 @@ class cstruct:
     def copy(self, *, endian: AllowedEndianness | None = None) -> cstruct:
         """Create a copy of this cstruct instance.
 
-        Use this to parse data of another endianness without changing this instance, e.g.
-        ``cs.copy(endian=">").uint16(b"\\x00\\x01")`` is 1. Copying all types takes time, so keep the copy instead of
-        creating one for every read.
-
         Args:
             endian: The endianness of the copy (little, big, network, <, >, !, @ or =).
                     When omitted, the copy has the endianness of this instance.
