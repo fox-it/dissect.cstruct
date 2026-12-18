@@ -194,8 +194,9 @@ argument, and ``context`` is passed as a keyword. This is what lets a single cal
         def _write(cls, stream, data):
             ...
 
-``add_custom_type()`` warns about this with "missing the 'endian' keyword-only parameter", but the type still
-fails when it's used. Add the ``endian`` argument, with a default so v4 can still call the methods:
+``add_custom_type()`` checks this and raises a ``DefinitionError``, e.g. "Custom type Varint is missing the 'endian'
+keyword-only parameter in its _read method". Add the ``endian`` argument, with a default so v4 can still call the
+methods:
 
 .. code-block:: python
 
@@ -222,8 +223,6 @@ If the type itself depends on the byte order, use ``endian`` instead of a fixed 
     @classmethod
     def _read(cls, stream, context=None, *, endian="<"):
         return cls(struct.unpack(f"{endian}H", stream.read(2))[0])
-
-.. TODO: Update the add_custom_type() sentence above if the warning becomes an error.
 
 
 Removed and renamed
