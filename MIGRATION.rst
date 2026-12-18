@@ -329,11 +329,8 @@ The old names still work in v5, but give a ``DeprecationWarning``. They will be 
 
 ``cls`` is any type, ``array`` an array type such as ``cs.uint8[4]`` and ``struct`` a structure or union type.
 
-For an attribute without a name that works in both versions, use ``getattr`` with a fallback:
-
-.. code-block:: python
-
-    cs_types = getattr(cs, "types", None) or cs.typedefs
+To look up a type by name, use ``cs.resolve(name)`` instead of ``cs.typedefs`` or ``cs.types``. It works in v4 and v5,
+and raises a ``ResolveError`` for an unknown name.
 
 These methods and classes are deprecated too:
 
