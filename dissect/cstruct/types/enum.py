@@ -175,6 +175,7 @@ class Enum(BaseType, IntEnum, metaclass=EnumMetaType):
         - Duplicate members are their own unique member instead of being an alias
         - Non-existing values are allowed and handled similarly to ``IntFlag``: ``<Enum: 0>``
         - Enum members are only considered equal if they belong to the same enum, also in a copied cstruct instance.
+        - Members of a copied enum are instances of the original enum, but the copied enum isn't a subclass of it.
 
     Enums can be made using any integer type.
 

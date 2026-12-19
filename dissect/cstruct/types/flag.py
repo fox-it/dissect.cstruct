@@ -38,6 +38,7 @@ class Flag(BaseType, IntFlag, metaclass=EnumMetaType):
 
     Flags are (mostly) compatible with the Python 3 standard library ``IntFlag`` with some notable differences:
         - Flag members are only considered equal if they belong to the same flag, also in a copied cstruct instance.
+        - Members of a copied flag are instances of the original flag, but the copied flag isn't a subclass of it.
 
     Flags can be made using any integer type.
 
