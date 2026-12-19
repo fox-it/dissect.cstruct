@@ -361,9 +361,12 @@ class cstruct:
             size: The size of the type.
             alignment: The alignment of the type.
             **kwargs: Additional attributes to add to the type.
+
+        Raises:
+            DefinitionError: If a ``_read`` or ``_write`` method of the type is missing the ``endian`` parameter.
         """
         # In cstruct 5.0 we changed the function signature of _read and _write
-        # Check if the function signature is compatible, and warn if not
+        # Check if the function signature is compatible, because the type fails on every read and write otherwise
         for type_to_check in (type_, type_.__ArrayType__):
             type_name = type_.__name__ + (
                 f".{type_.__ArrayType__.__name__}" if type_to_check is type_.__ArrayType__ else ""
@@ -375,12 +378,10 @@ class cstruct:
 
                 signature = inspect.signature(getattr(type_to_check, method))
 
-                # Only warn if the method doesn't accept an endian parameter
                 if "endian" not in signature.parameters:
-                    warnings.warn(
+                    raise DefinitionError(
                         f"Custom type {type_name} is missing the 'endian' keyword-only parameter in its {method} method. "  # noqa: E501
-                        "Please refer to the changelog of dissect.cstruct 5.0 for more information.",
-                        stacklevel=2,
+                        "Please refer to the changelog of dissect.cstruct 5.0 for more information."
                     )
 
         self.add_type(name, self._make_type(name, (type_,), size, alignment=alignment, attrs=kwargs))

@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Rename the `signed` attribute of integer and LEB128 types to `__signed__`, like the other attributes of types. The `signed` property is deprecated.
 - Added `load` argument to `cstruct` class, allowing direct initialization with a definition (i.e. `cstruct(cdef)` instead of `cstruct().load(cdef)`. Other arguments to `cstruct` are now keyword only.
 - Replace `compiler.compile` and the `Compiler` class with `compiler.compile_structure`.
+- The `_read`, `_read_array`, `_read_0`, `_write`, `_write_array` and `_write_0` methods of types receive the endianness as a keyword-only `endian` argument, and `context` as a keyword. `add_custom_type()` raises a `DefinitionError` for a custom type whose methods don't accept `endian`.
 - Improve parsing performance:
   - Compiled structures construct objects directly and inline static nested structures, unions and bit fields.
   - Static unions are compiled too.

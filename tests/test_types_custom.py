@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 import pytest
 
 from dissect.cstruct.dump import dumps
-from dissect.cstruct.exception import WriteError
+from dissect.cstruct.exception import DefinitionError, WriteError
 from dissect.cstruct.types import BaseType
 from dissect.cstruct.types.base import BaseArray
 
@@ -195,16 +195,21 @@ def test_custom_deprecated_signature(cs: cstruct) -> None:
         warnings.simplefilter("error")
         cs.add_custom_type("New", New)
 
-    with pytest.warns(UserWarning, match=r"OldRead is missing the 'endian' keyword-only parameter in its _read method"):
+    with pytest.raises(
+        DefinitionError, match=r"OldRead is missing the 'endian' keyword-only parameter in its _read method"
+    ):
         cs.add_custom_type("OldRead", OldRead)
 
-    with pytest.warns(
-        UserWarning, match=r"OldWrite is missing the 'endian' keyword-only parameter in its _write method"
+    with pytest.raises(
+        DefinitionError, match=r"OldWrite is missing the 'endian' keyword-only parameter in its _write method"
     ):
         cs.add_custom_type("OldWrite", OldWrite)
 
-    with pytest.warns(
-        UserWarning,
+    with pytest.raises(
+        DefinitionError,
         match=r"OldArrayRead\.__ArrayType__ is missing the 'endian' keyword-only parameter in its _read method",
     ):
         cs.add_custom_type("OldArrayRead", OldArrayRead)
+
+    # The type isn't added
+    assert "OldRead" not in cs.types
