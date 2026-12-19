@@ -18,8 +18,8 @@ Most v4 code keeps working. In short:
   see `Errors`_.
 
 v5 also fixes many bugs and cases of undefined behaviour, so it does what you'd expect where v4 silently gave wrong
-results. Code that relied on such behaviour, often without noticing, needs to change. These changes are marked with
-|bug| in this guide.
+results. Code that relied on such behaviour, often without noticing, needs to change. The v4 behaviour that was a bug
+is marked with |bug| in this guide.
 
 .. |bug| replace:: :sup:`bug`
 
@@ -189,17 +189,17 @@ different size than in v4, so check ``len()`` of your structures after upgrading
      - ``ValueError: Straddled bit fields are unsupported``
      - a new storage unit for ``b``, 2 bytes
    * - A signed bit field, e.g. ``int8 a:4`` with the bits ``1111``
-     - reads ``15``, and writing ``-1`` also sets the bits of the fields next to it
-     - reads ``-1``, and writes ``-1`` as ``1111`` |bug|
+     - reads ``15``, and writing ``-1`` also sets the bits of the fields next to it |bug|
+     - reads ``-1``, and writes ``-1`` as ``1111``
    * - A value that doesn't fit, e.g. ``0x1f`` for ``uint8 a:4``
-     - also sets the bits of the fields next to it
-     - ``WriteError`` |bug|
+     - also sets the bits of the fields next to it |bug|
+     - ``WriteError``
    * - A bit field in a union, e.g. ``union { int8 a:4; uint8 b; }`` with the byte ``0x9e``
-     - ``a`` is ``-98``, the whole byte
-     - ``a`` is ``-2``, the first 4 bits |bug|
+     - ``a`` is ``-98``, the whole byte |bug|
+     - ``a`` is ``-2``, the first 4 bits
    * - Native endianness (``@`` or ``=``) on a little-endian system
-     - read and written differently than with ``<``
-     - the byte order of the system, like integers |bug|
+     - read and written differently than with ``<`` |bug|
+     - the byte order of the system, like integers
 
 A bit field of a type that isn't an integer, ``char``, ``wchar``, enum or flag raises a ``DefinitionError``, see
 above. ``BitBuffer`` is no longer used, see `Deprecated attributes`_.
@@ -424,17 +424,17 @@ wrong data:
      - ``struct.error``
      - ``WriteError``, with the ``struct.error`` as its cause
    * - A value that is longer than its static array, e.g. ``"a😀"`` for ``wchar s[2]``, because a surrogate pair
-       such as an emoji takes two entries |bug|
-     - written as is, moving the fields after it
+       such as an emoji takes two entries
+     - written as is, moving the fields after it |bug|
      - ``WriteError``
-   * - More than one character for a ``char`` or ``wchar`` |bug|
-     - written as is, moving the fields after it
+   * - More than one character for a ``char`` or ``wchar``
+     - written as is, moving the fields after it |bug|
      - ``WriteError``
-   * - Writing an object that misses a field |bug|
-     - writes the default value
+   * - Writing an object that misses a field
+     - writes the default value |bug|
      - ``WriteError``
-   * - ``write()`` to an object that isn't a stream |bug|
-     - ``AttributeError``
+   * - ``write()`` to an object that isn't a stream
+     - ``AttributeError`` |bug|
      - ``TypeError``
    * - Arithmetic errors in expressions while reading, e.g. a division by zero
      - ``ZeroDivisionError``
@@ -530,21 +530,21 @@ The README has the full rules, in the section "Creating values".
 Behaviour changes and bug fixes
 -------------------------------
 
-- Structures and unions no longer share nested structures and arrays between their default values. |bug|
-  In v4, changing a nested default in one instance could change it in another.
+- Structures and unions no longer share nested structures and arrays between their default values.
+  In v4, changing a nested default in one instance could change it in another. |bug|
 - A plain integer can be written to an enum or flag field. In v4 this raised an ``AttributeError``. |bug|
-- A ``wchar`` string can hold a lone surrogate. |bug| In v4 reading one raised a ``UnicodeDecodeError`` for the whole
-  structure. The bytes are written back as they were stored.
+- A ``wchar`` string can hold a lone surrogate. In v4 reading one raised a ``UnicodeDecodeError`` for the whole
+  structure. |bug| The bytes are written back as they were stored.
 - Structures are compiled on first use instead of during ``load``, which makes loading faster.
 - ``hexdump()`` prints with colors by default. Pass ``pretty=False`` or set the ``NO_COLOR`` environment variable for
   the plain output of v4, e.g. when the output goes to a log file. ``output="string"`` and ``output="generator"``
   have no colors, unless you pass ``pretty=True``.
 - Writing an array with fewer entries than its fixed size pads it with default values, also when the value was set
-  as an attribute. |bug| In v4, an array of a fixed-size type, e.g. ``uint16 values[4]``, raised an ``ArraySizeError``,
+  as an attribute. In v4, an array of a fixed-size type, e.g. ``uint16 values[4]``, raised an ``ArraySizeError``,
   and an array of a dynamic-size type, e.g. ``uleb128 values[4]``, wrote only the given entries and moved the fields
-  after it.
-- ``cls.write()`` returns the number of bytes written, including padding and bit fields. |bug| In v4 it could return
-  less, e.g. ``5`` for a 12-byte aligned structure with bit fields.
+  after it. |bug|
+- ``cls.write()`` returns the number of bytes written, including padding and bit fields. In v4 it could return
+  less, e.g. ``5`` for a 12-byte aligned structure with bit fields. |bug|
 
 
 New in v5
