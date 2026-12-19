@@ -623,9 +623,9 @@ def test_copy(cs: cstruct, compiled: bool) -> None:
     assert cs_copy.Color.__type__ is cs_copy.uint16
     assert cs_copy.pointer is cs_copy.uint16
 
-    # Enum classes are copied and no longer compare against the original
-    assert cs_copy.Color.RED != cs.Color.RED
-    assert cs.Color.RED.value == cs_copy.Color.RED
+    # Enum classes are copied, and their members compare equal to the members of the original
+    assert cs_copy.Color is not cs.Color
+    assert cs_copy.Color.RED == cs.Color.RED
 
     cs_copy.endian = ">"
     assert cs.uint16(b"\x01\x00") == 1
@@ -635,6 +635,7 @@ def test_copy(cs: cstruct, compiled: bool) -> None:
     obj = cs_copy.node(b"\x00\x01\x00\x02")
     assert obj.color is cs_copy.Color.RED
     assert obj.color is not cs.Color.RED
+    assert obj.color == cs.Color.RED
     assert obj.next == 2
 
 
@@ -662,6 +663,19 @@ def test_copy_after_use(cs: cstruct) -> None:
     assert type(obj.i) is cs_copy.inner
     assert obj.i.x == 1
     assert cs.outer(b"\x01\x00").i.x == 1
+
+
+def test_copy_endian(cs: cstruct) -> None:
+    """Test that copy(endian=...) returns a copy with that endianness, and the original is unchanged."""
+    cs.load("struct test { uint16 a; };")
+
+    big = cs.copy(endian="big")
+    assert big.endian == ">"
+    assert big.test(b"\x00\x01").a == 1
+    assert big.copy().endian == ">"
+
+    assert cs.endian == "<"
+    assert cs.test(b"\x01\x00").a == 1
 
 
 def test_cdef(cs: cstruct) -> None:
@@ -752,27 +766,6 @@ def test_cdef_defines(cs: cstruct) -> None:
     reparsed = cstruct()
     reparsed.load(src)
     assert reparsed.consts == cs.consts
-
-
-def test_endianness(cs: cstruct) -> None:
-    """Test that the endianness context manager works correctly."""
-    with cs.endianness(">") as big_endian_cs:
-        assert big_endian_cs.endian == ">"
-        assert big_endian_cs.uint32(b"\x00\x00\x00\x01") == 1
-
-        assert cs.endian == ">"
-
-    with cs.endianness("<") as little_endian_cs:
-        assert little_endian_cs.endian == "<"
-        assert little_endian_cs.uint32(b"\x01\x00\x00\x00") == 1
-
-    with cs.big_endian() as big_endian_cs:
-        assert big_endian_cs.endian == ">"
-        assert big_endian_cs.uint32(b"\x00\x00\x00\x01") == 1
-
-    with cs.little_endian() as little_endian_cs:
-        assert little_endian_cs.endian == "<"
-        assert little_endian_cs.uint32(b"\x01\x00\x00\x00") == 1
 
 
 @pytest.mark.parametrize(

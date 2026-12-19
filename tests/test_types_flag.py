@@ -342,3 +342,28 @@ def test_flag_operators(cs: cstruct) -> None:
     # Different flag classes still behave like before
     result = cs.Test.A & cs.Other.X
     assert result.value == 1
+
+
+def test_flag_copy(cs: cstruct) -> None:
+    """Test that flag members of a copy of the cstruct instance compare equal to, and combine with, the original's."""
+    cs.load("""
+    flag Test : uint8 { A = 1, B = 2 };
+    flag Other : uint8 { A = 1 };
+    """)
+    Test = cs.copy().Test
+
+    assert Test.A == cs.Test.A
+    assert Test.A != cs.Test.B
+    assert Test.A != cs.Other.A
+    assert hash(Test.A | Test.B) == hash(cs.Test.A | cs.Test.B)
+    assert {cs.Test.A: "A"}[Test.A] == "A"
+    assert isinstance(Test.A | Test.B, cs.Test)
+    assert not isinstance(Test.A, cs.Other)
+
+    assert cs.Test.A in Test.A | Test.B
+    assert Test.A in cs.Test.A | cs.Test.B
+    assert cs.Test.B not in Test.A
+
+    assert Test.A | cs.Test.B == cs.Test.A | cs.Test.B
+    assert Test.A & cs.Test.A == cs.Test.A
+    assert Test.A ^ cs.Test.A == 0
