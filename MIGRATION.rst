@@ -7,7 +7,7 @@ It's written for v4.7, the latest v4 release. If you use an older v4 release, al
 Most v4 code keeps working. In short:
 
 - Some definitions that loaded in v4 now raise an error during ``load``, see `Definitions`_.
-- Bit fields underwent several changes, see `Bit fields`_.
+- Bit fields are laid out like MSVC does, and signed bit fields are signed, see `Bit fields`_.
 - Values aren't converted when they're written, and ``char`` doesn't accept a ``str`` anymore, see
   `Creating and writing values`_.
 - Custom types need an ``endian`` argument in their ``_read`` and ``_write`` methods, see `Custom types`_.
@@ -172,8 +172,37 @@ Escape the backslash, or make the definition a raw string. Both work in v4 and v
 Bit fields
 ^^^^^^^^^^
 
-Bit fields underwent several changes in v5, so some definitions with bit fields are read and written differently
-than in v4. See the bit field entries in ``CHANGELOG.md``.
+Bit fields are laid out like MSVC does: bit fields of types with the same size share a storage unit, and a bit field
+that doesn't fit in the rest of its storage unit starts a new one. Some structures with bit fields therefore have a
+different size than in v4, so check ``len()`` of your structures after upgrading.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Definition or value
+     - v4
+     - v5
+   * - Types with the same size but a different sign, e.g. ``uint32 a:4; int32 b:4;``
+     - a storage unit for each type, 8 bytes
+     - one storage unit, 4 bytes
+   * - A bit field that doesn't fit in the rest of its storage unit, e.g. ``uint8 a:4; uint8 b:6;``
+     - ``ValueError: Straddled bit fields are unsupported``
+     - a new storage unit for ``b``, 2 bytes
+   * - A signed bit field, e.g. ``int8 a:4`` with the bits ``1111``
+     - reads ``15``, and writing ``-1`` also sets the bits of the fields next to it
+     - reads ``-1``, and writes ``-1`` as ``1111`` |bug|
+   * - A value that doesn't fit, e.g. ``0x1f`` for ``uint8 a:4``
+     - also sets the bits of the fields next to it
+     - ``WriteError`` |bug|
+   * - A bit field in a union, e.g. ``union { int8 a:4; uint8 b; }`` with the byte ``0x9e``
+     - ``a`` is ``-98``, the whole byte
+     - ``a`` is ``-2``, the first 4 bits |bug|
+   * - Native endianness (``@`` or ``=``) on a little-endian system
+     - read and written differently than with ``<``
+     - the byte order of the system, like integers |bug|
+
+A bit field of a type that isn't an integer, ``char``, ``wchar``, enum or flag raises a ``DefinitionError``, see
+above. ``BitBuffer`` is no longer used, see `Deprecated attributes`_.
 
 
 Custom types
