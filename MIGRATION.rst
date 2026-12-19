@@ -531,10 +531,10 @@ Behaviour changes and bug fixes
 -------------------------------
 
 - Structures and unions no longer share nested structures and arrays between their default values.
-  In v4, changing a nested default in one instance could change it in another. |bug|
-- A plain integer can be written to an enum or flag field. In v4 this raised an ``AttributeError``. |bug|
+  In v4, changing a nested default in one instance could change it in another |bug|.
+- A plain integer can be written to an enum or flag field. In v4 this raised an ``AttributeError`` |bug|.
 - A ``wchar`` string can hold a lone surrogate. In v4 reading one raised a ``UnicodeDecodeError`` for the whole
-  structure. |bug| The bytes are written back as they were stored.
+  structure |bug|. The bytes are written back as they were stored.
 - Structures are compiled on first use instead of during ``load``, which makes loading faster.
 - ``hexdump()`` prints with colors by default. Pass ``pretty=False`` or set the ``NO_COLOR`` environment variable for
   the plain output of v4, e.g. when the output goes to a log file. ``output="string"`` and ``output="generator"``
@@ -542,9 +542,9 @@ Behaviour changes and bug fixes
 - Writing an array with fewer entries than its fixed size pads it with default values, also when the value was set
   as an attribute. In v4, an array of a fixed-size type, e.g. ``uint16 values[4]``, raised an ``ArraySizeError``,
   and an array of a dynamic-size type, e.g. ``uleb128 values[4]``, wrote only the given entries and moved the fields
-  after it. |bug|
+  after it |bug|.
 - ``cls.write()`` returns the number of bytes written, including padding and bit fields. In v4 it could return
-  less, e.g. ``5`` for a 12-byte aligned structure with bit fields. |bug|
+  less, e.g. ``5`` for a 12-byte aligned structure with bit fields |bug|.
 
 
 New in v5
