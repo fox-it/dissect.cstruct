@@ -590,12 +590,9 @@ You don't need these to upgrade, but they can replace code you wrote yourself:
 - ``asdict(obj)`` and ``asjson(obj)`` convert a structure to a dict or a JSON string, and ``JSONEncoder`` encodes
   structures inside other data with ``json.dumps()``.
 - ``dumpstruct(obj, output="dict")`` or ``output="json"`` returns all fields with their offset, size and value.
-- The endianness can be changed temporarily, for the whole ``cstruct`` instance or for a single call:
+- A single read or write can use another endianness with the ``endian`` argument:
 
   .. code-block:: python
-
-      with cs.big_endian():  # also cs.little_endian() and cs.endianness(">")
-          header = cs.header(data)
 
       header = cs.header(data, endian=">")
       value = cs.uint32.dumps(1, endian=">")
@@ -604,14 +601,10 @@ You don't need these to upgrade, but they can replace code you wrote yourself:
   including structures, unions and pointers. For a pointer it's also used when dereferencing, and
   ``ptr.dereference(endian=">")`` overrides it again.
 
-  The ``endian`` arguments of ``cstruct()``, ``cs.endianness()`` and the methods above also accept ``"little"``,
+  The ``endian`` arguments of ``cstruct()``, ``cs.copy()`` and the methods above also accept ``"little"``,
   ``"big"`` and ``"network"``, next to ``"<"``, ``">"``, ``"!"``, ``"@"`` and ``"="``. v4 only accepted the single
   characters. Setting the attribute accepts the same values, e.g. ``cs.endian = "big"``, and raises a ``ValueError``
   for an invalid value. v4 stored any value in the attribute without checking it.
-
-  The context managers change the instance itself until the ``with`` block ends, so everything else that uses
-  the same instance in the meantime sees the other endianness too. For a parser that needs its own endianness
-  for longer, use ``endian=`` or a copy of the instance, see ``cs.copy()`` below.
 
 - ``cs.cdef()`` and ``cls.cdef()`` give the C definition of everything that's loaded, or of a single type.
   Constants are already filled in, so ``char name[MAX];`` becomes ``char name[4];``:
@@ -640,8 +633,8 @@ You don't need these to upgrade, but they can replace code you wrote yourself:
   shows them after ``cs.``.
 
 - ``cs.copy()`` (or ``copy.copy(cs)``) gives a new ``cstruct`` instance with the same types, constants and
-  endianness. Loading definitions into the copy, adding constants or changing its endianness doesn't affect the
-  original. For example:
+  endianness. ``cs.copy(endian=">")`` gives the copy another endianness. Loading definitions into the copy, adding
+  constants or changing its endianness doesn't affect the original. For example:
 
   - Extend a shared set of base definitions in different ways:
 
@@ -659,8 +652,7 @@ You don't need these to upgrade, but they can replace code you wrote yourself:
     .. code-block:: python
 
         c_fmt_le = cstruct(cdef)
-        c_fmt_be = c_fmt_le.copy()
-        c_fmt_be.endian = ">"
+        c_fmt_be = c_fmt_le.copy(endian=">")
 
         class Parser:
             def __init__(self, fh):
@@ -669,9 +661,10 @@ You don't need these to upgrade, but they can replace code you wrote yourself:
     Setting ``c_fmt.endian`` on a shared instance instead would also change the endianness for every other
     ``Parser`` that is still reading.
 
-  Enums and flags of a copy are separate classes, so their members don't compare equal to those of the original:
-  ``c2.Color.RED == cs.Color.RED`` is ``False``. Compare with the enum of the same instance, or with the value,
-  e.g. ``c2.Color.RED == cs.Color.RED.value``.
+  Enum and flag members of a copy compare and hash equal to those of the original, and are instances of the
+  original enum: ``c2.Color.RED == cs.Color.RED`` and ``isinstance(c2.Color.RED, cs.Color)`` are ``True``. They
+  are separate objects, though, so ``c2.Color.RED is cs.Color.RED`` is ``False``, and the copied enum isn't a
+  subclass of the original.
 
   In v4, ``copy.copy(cs)`` raised a ``RecursionError``.
 
