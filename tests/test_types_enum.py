@@ -8,6 +8,7 @@ import pytest
 
 from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import DefinitionError
+from dissect.cstruct.types.flag import Flag
 from tests.util import verify_compiled
 
 if TYPE_CHECKING:
@@ -56,6 +57,15 @@ def test_enum(cs: cstruct, TestEnum: type[Enum]) -> None:
 
 def test_enum_read(TestEnum: type[Enum]) -> None:
     assert TestEnum(b"\x02") == TestEnum.B
+
+
+def test_enum_changing_endian(cs: cstruct) -> None:
+    """Test that the endian argument is used when an enum or flag is read from data."""
+    TestEnum = cs._make_enum("Test", cs.uint16, {"A": 1})
+    TestFlag = cs._make_flag("TestFlag", cs.uint16, {"A": 1})
+
+    assert TestEnum(b"\x00\x01", endian=">") == TestEnum.A
+    assert TestFlag(b"\x00\x01", endian=">") == TestFlag.A
 
 
 def test_enum_write(TestEnum: type[Enum]) -> None:
@@ -517,3 +527,35 @@ def test_enum_int_type_array(cs: cstruct, compiled: bool) -> None:
     assert obj.b == [cs.Test.C, cs.Test(9)]
     assert obj.c == 3
     assert bytes(obj) == buf
+
+
+def test_enum_copy(cs: cstruct) -> None:
+    """Test that members of an enum in a copy of the cstruct instance compare and hash equal to the original's."""
+    cs.load("""
+    enum Test : uint16 { A = 1, B = 2 };
+    enum Other : uint16 { A = 1 };
+    """)
+    copy_a = cs.copy().Test.A
+    copy_copy_a = cs.copy().copy().Test.A
+
+    assert copy_a == cs.Test.A
+    assert copy_copy_a == cs.Test.A
+    assert copy_a == copy_copy_a
+    assert copy_a != cs.Test.B
+    assert copy_a != cs.Other.A
+    assert copy_a is not cs.Test.A
+    assert cs.copy().Test(1337) == cs.Test(1337)
+
+    assert copy_a in cs.Test
+    assert cs.Test.A in type(copy_a)
+    assert cs.Other.A not in type(copy_a)
+
+    assert isinstance(copy_a, cs.Test)
+    assert isinstance(cs.Test.A, type(copy_a))
+    assert not isinstance(cs.Other.A, type(copy_a))
+    assert not isinstance(1, cs.Test)
+    assert not isinstance(copy_a, Flag)
+
+    assert hash(copy_a) == hash(cs.Test.A)
+    assert {cs.Test.A: "A"}[copy_a] == "A"
+    assert copy_a in {cs.Test.A}

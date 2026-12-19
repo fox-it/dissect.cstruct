@@ -176,6 +176,27 @@ assert cs.uint24[2](b"\x01\x00\x00\x02\x00\x00") == [1, 2]  # You can also parse
 assert cs.char[None](b"hello world!\x00") == b"hello world!"  # A list index of None means null terminated
 ```
 
+### Endianness
+A single read or write can use another endianness with the `endian` argument. You can also make a copy of the entire cstruct instance with `copy(endian=...)`. A copy creates and compiles all types again, so make the copy once and reuse it. All `endian` arguments accept a value of `"little"`, `"big"`, `"network"`, `"<"`, `">"`, `"!"`, `"@"` or `"="`.
+
+```python
+from dissect.cstruct import cstruct, dumps
+
+cs = cstruct("""
+enum Color : uint16 { RED = 1 };
+struct header { uint16 version; Color color; };
+""")
+assert cs.header(b"\x00\x01\x00\x01", endian=">").version == 1
+assert dumps(cs.uint16(1), endian=">") == b"\x00\x01"
+
+be = cs.copy(endian=">")
+header = be.header(b"\x00\x01\x00\x01")
+assert header.version == 1
+assert header.color == cs.Color.RED  # Enum members of the copy compare equal to those of the original
+assert isinstance(header.color, cs.Color)
+assert cs.header(b"\x01\x00\x01\x00").version == 1  # The original is unchanged
+```
+
 ### Creating values
 A type creates a value like its Python base type does, e.g. `int` for `uint32` and `list` for arrays. Bytes-like and file-like objects are parsed instead.
 

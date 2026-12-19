@@ -7,7 +7,6 @@ import struct
 import sys
 import types
 import warnings
-from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal, TypeVar, cast
@@ -34,7 +33,7 @@ from dissect.cstruct.types import (
 from dissect.cstruct.types.base import normalize_endianness
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable
+    from collections.abc import Iterable
     from typing import TypeAlias
 
     from dissect.cstruct.types import Array
@@ -267,6 +266,8 @@ class cstruct:
             factory = self._make_flag if issubclass(type_, Flag) else self._make_enum
             values = {name: member.value for name, member in type_.__members__.items()}
             copies[type_] = factory(type_.__name__, self._copy_type(type_.__type__, copies), values)
+            # Members of the copy compare equal to the members of the original
+            copies[type_].__original__ = type_.__original__
             return copies[type_]
 
         # A type is registered before its subclasses, e.g. a declarative structure, so the copy of its base exists
@@ -513,35 +514,20 @@ class cstruct:
         except KeyError:
             raise ResolveError(f"Unknown type {name}") from None
 
-    def copy(self) -> cstruct:
+    def copy(self, *, endian: AllowedEndianness | None = None) -> cstruct:
         """Create a copy of this cstruct instance.
+
+        Args:
+            endian: The endianness of the copy (little, big, network, <, >, !, @ or =).
+                    When omitted, the copy has the endianness of this instance.
 
         Returns:
             A new cstruct instance with the same types and settings as this one.
         """
-        return copy.copy(self)
-
-    @contextmanager
-    def endianness(self, endian: AllowedEndianness) -> Generator[cstruct]:
-        """Context manager for temporarily changing the endianness of this cstruct instance."""
-        original = self.endian
-        self.endian = normalize_endianness(endian)
-        try:
-            yield self
-        finally:
-            self.endian = original
-
-    @contextmanager
-    def big_endian(self) -> Generator[cstruct]:
-        """Context manager for temporarily changing the endianness to big endian."""
-        with self.endianness(">") as cs:
-            yield cs
-
-    @contextmanager
-    def little_endian(self) -> Generator[cstruct]:
-        """Context manager for temporarily changing the endianness to little endian."""
-        with self.endianness("<") as cs:
-            yield cs
+        cs = copy.copy(self)
+        if endian is not None:
+            cs.endian = endian
+        return cs
 
     def _make_type(
         self,
