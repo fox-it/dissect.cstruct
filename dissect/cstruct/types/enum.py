@@ -23,7 +23,7 @@ _S = TypeVar("_S")
 class EnumMetaType(EnumMeta, MetaType):
     __type__: type[BaseType]
     __original__: EnumMetaType
-    """The enum this enum is a copy of, or the enum itself. Their members compare equal."""
+    """The enum this enum is a copy of, or the enum itself."""
 
     @overload
     def __call__(cls, value: cstruct, name: str, type_: type[BaseType], *args, **kwargs) -> type[Enum]: ...
@@ -44,7 +44,7 @@ class EnumMetaType(EnumMeta, MetaType):
                 value = cls.__type__.__default__()
 
             if not isinstance(value, int):
-                # value is a parsable value, e.g. E(b"\x00\x01", endian=">")
+                # value is a parsable value
                 value = cls.__type__(value, **kwargs)
 
             # Fast path for known values
