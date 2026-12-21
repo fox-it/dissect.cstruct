@@ -15,12 +15,13 @@ if TYPE_CHECKING:
 
 
 T = TypeVar("T", int, float)
+_T = TypeVar("_T", bound=BaseType)
 
 
 class PackedMetaType(MetaType):
     """Metaclass for packed types."""
 
-    def __call__(cls, *args, **kwargs) -> Packed:
+    def __call__(cls: type[_T], *args, **kwargs) -> _T:
         if len(args) == 1 and not kwargs:
             # Handle a few fast path cases
             obj = args[0]

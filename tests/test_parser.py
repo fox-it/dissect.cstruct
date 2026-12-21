@@ -296,6 +296,27 @@ def test_enum_flag_digit_member_name(cs: cstruct) -> None:
     assert cs.test_flag["64BIT"] == 2
 
 
+@pytest.mark.parametrize(
+    ("cdef", "name"),
+    [
+        ("#define a.b 1", "a.b"),
+        ("struct a.b { uint8 x; };", "a.b"),
+        ("struct a { uint8 x.y; };", "x.y"),
+        ("struct a { uint8 x; } b.c;", "b.c"),
+        ("typedef uint8 a.b;", "a.b"),
+        ("enum a.b { X };", "a.b"),
+        ("enum a { X.Y };", "X.Y"),
+        ("enum a { 1.5 };", "1.5"),
+        ("enum a { 32BIT.X };", "BIT.X"),
+    ],
+)
+def test_name_with_dot(cs: cstruct, cdef: str, name: str) -> None:
+    """Test that a name can't have a dot, which is only valid in a field path in an expression, e.g. ``hdr.size``."""
+    with pytest.raises(ParserError) as exc_info:
+        cs.load(cdef)
+    assert str(exc_info.value) == f"line 1: name {name!r} cannot contain a dot\n  1: {cdef}"
+
+
 def test_define(cs: cstruct) -> None:
     cdef = """
     #define CONST 42

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from io import BytesIO
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, TypeVar
 
 from dissect.cstruct.exception import EOFError, WriteError
 from dissect.cstruct.types.base import (
@@ -21,12 +21,20 @@ if TYPE_CHECKING:
     from typing_extensions import Self
 
     from dissect.cstruct.cstruct import Endianness
+    from dissect.cstruct.expression import Expression
+
+
+_T = TypeVar("_T", bound=BaseType)
 
 
 class CharMetaType(MetaType):
     """Metaclass for character and character array types."""
 
-    def __call__(cls, *args, **kwargs) -> Char | CharArray:
+    if TYPE_CHECKING:
+
+        def __getitem__(cls, num_entries: int | str | Expression | None) -> type[CharArray]: ...
+
+    def __call__(cls: type[_T], *args, **kwargs) -> _T:
         if len(args) == 1 and not kwargs:
             # Handle a few fast path cases
             obj = args[0]

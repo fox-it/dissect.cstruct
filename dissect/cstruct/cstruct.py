@@ -656,8 +656,9 @@ class cstruct:
 
     if TYPE_CHECKING:
         # ruff: noqa: PYI042
-        _int = int
-        _float = float
+        # Without TypeAlias, mypy takes these for variables, and gives e.g. uint8 a base of type Any
+        _int: TypeAlias = int
+        _float: TypeAlias = float
 
         # At runtime ``endian`` is a plain attribute that ``__setattr__`` normalizes, so reading it stays fast.
         # Type checkers see a property, so that setting accepts every allowed value and reading gives the

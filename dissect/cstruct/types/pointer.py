@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from functools import cache
-from typing import TYPE_CHECKING, Any, BinaryIO, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, BinaryIO, Generic, TypeVar, overload
 
 from dissect.cstruct.exception import EOFError, NullPointerDereference
 from dissect.cstruct.types.base import BaseType, normalize_endianness
@@ -15,8 +15,13 @@ if TYPE_CHECKING:
     from typing_extensions import Self
 
     from dissect.cstruct.cstruct import AllowedEndianness, Endianness
+    from dissect.cstruct.types.char import CharArray
+    from dissect.cstruct.types.wchar import WcharArray
 
 T = TypeVar("T", bound=BaseType)
+_VoidT = TypeVar("_VoidT", bound=Void)
+_CharT = TypeVar("_CharT", bound=Char)
+_WcharT = TypeVar("_WcharT", bound=Wchar)
 
 
 class Pointer(int, BaseType, Generic[T]):
@@ -98,7 +103,19 @@ class Pointer(int, BaseType, Generic[T]):
     def _write(cls, stream: BinaryIO, data: int, *, endian: Endianness) -> int:
         return cls.__cs__.pointer._write(stream, data, endian=endian)
 
-    def dereference(self, *, endian: AllowedEndianness | None = None) -> T | None:
+    @overload
+    def dereference(self: Pointer[_VoidT], *, endian: AllowedEndianness | None = None) -> None: ...
+
+    @overload
+    def dereference(self: Pointer[_CharT], *, endian: AllowedEndianness | None = None) -> CharArray: ...
+
+    @overload
+    def dereference(self: Pointer[_WcharT], *, endian: AllowedEndianness | None = None) -> WcharArray: ...
+
+    @overload
+    def dereference(self, *, endian: AllowedEndianness | None = None) -> T: ...
+
+    def dereference(self, *, endian: AllowedEndianness | None = None) -> T | CharArray | WcharArray | None:
         """Dereference the pointer and read the value it points to.
 
         Args:

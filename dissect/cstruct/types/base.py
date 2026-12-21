@@ -13,7 +13,7 @@ from dissect.cstruct.expression import Expression
 from dissect.cstruct.util import classproperty, normalize_endianness
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from typing_extensions import Self
 
@@ -96,7 +96,7 @@ class MetaType(type):
 
         return type.__call__(cls, *args, **kwargs)
 
-    def __getitem__(cls, num_entries: int | str | Expression | None) -> type[BaseArray]:
+    def __getitem__(cls: type[T], num_entries: int | str | Expression | None) -> type[Array[T]]:
         """Create a new array with the given number of entries."""
         if isinstance(num_entries, str):
             num_entries = Expression(num_entries)
@@ -534,7 +534,7 @@ class BaseArray(BaseType):
 class ArrayMetaType(MetaType):
     """Metaclass for array types."""
 
-    def __call__(cls, *args, **kwargs) -> Array:
+    def __call__(cls: type[T], *args, **kwargs) -> T:
         if len(args) == 1 and not kwargs:
             # Handle a few fast path cases
             obj = args[0]
@@ -586,6 +586,10 @@ class ArrayMetaType(MetaType):
 
 
 class Array(list[T], BaseArray, metaclass=ArrayMetaType):
+    if TYPE_CHECKING:
+        # Entries are converted to the type of the array, e.g. 1 to uint8, so any iterable is accepted
+        def __init__(self, value: Iterable[Any] = ..., /) -> None: ...
+
     @classmethod
     def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> list[T]:
         return type.__call__(cls, super()._read(stream, context=context, endian=endian))

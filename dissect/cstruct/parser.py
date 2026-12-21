@@ -103,6 +103,16 @@ class CStyleParser(Parser):
         content = format_error_context(self._data, lineno)
         return f"line {lineno}: {msg}\n{content}"
 
+    def _expect_name(self, *types: TokenType) -> Token:
+        """Consume and return the name of a definition, e.g. of a field.
+
+        An identifier can have a dot for a field path in an expression, e.g. ``hdr.size``, but a name can't.
+        """
+        token = self._expect(*types)
+        if "." in token.value:
+            raise self._error(f"name {token.value!r} cannot contain a dot", token=token)
+        return token
+
     def _in_false_branch(self) -> bool:
         """Return whether we're currently in a false conditional branch."""
         return bool(self._conditional_stack) and not self._conditional_stack[-1][1]
@@ -176,7 +186,7 @@ class CStyleParser(Parser):
         """Parse a define directive and add the constant."""
         self._expect(TokenType.PP_DEFINE)
 
-        name_token = self._expect(TokenType.IDENTIFIER)
+        name_token = self._expect_name(TokenType.IDENTIFIER)
 
         # If there's a value, it's emitted as a single raw STRING token
         value = ""
@@ -362,7 +372,7 @@ class CStyleParser(Parser):
             if not self._at(TokenType.IDENTIFIER):
                 raise self._error("expected struct name or '{'", token=start_token)
 
-            name = self._take().value
+            name = self._expect_name(TokenType.IDENTIFIER).value
 
             # struct name { ... }
             if self._at(TokenType.LBRACE):
@@ -413,7 +423,7 @@ class CStyleParser(Parser):
 
         name = None
         if self._at(TokenType.IDENTIFIER):
-            name = self._take().value
+            name = self._expect_name(TokenType.IDENTIFIER).value
 
         # Optional base type
         base_type_str = "uint32"
@@ -440,13 +450,12 @@ class CStyleParser(Parser):
 
             # For historical reasons, we allow enum/flag member names to start with a digit
             # E.g. `32BIT`
-            member_name = ""
-            if token := self._match(TokenType.NUMBER):
-                member_name += token.value
-                if token := self._match(TokenType.IDENTIFIER):
-                    member_name += token.value
+            if self._at(TokenType.NUMBER):
+                member_name = self._expect_name(TokenType.NUMBER).value
+                if self._at(TokenType.IDENTIFIER):
+                    member_name += self._expect_name(TokenType.IDENTIFIER).value
             else:
-                member_name = self._expect(TokenType.IDENTIFIER).value
+                member_name = self._expect_name(TokenType.IDENTIFIER).value
 
             if self._match(TokenType.EQUALS):
                 if not (tokens := self._collect_until(TokenType.COMMA, TokenType.RBRACE)):
@@ -529,7 +538,7 @@ class CStyleParser(Parser):
             type_ = self.cs._make_pointer(type_)
 
         # Field name
-        name = self._expect(*IDENTIFIER_TYPES).value
+        name = self._expect_name(*IDENTIFIER_TYPES).value
 
         # Array dimensions
         type_ = self._parse_array_dimensions(type_)
