@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `dumps(obj)` returns the bytes of an instance of any type, e.g. `dumps(cs.uint16(1))` is `b"\x01\x00"`.
 - `copy()` method (and `copy.copy()`) to copy a `cstruct` instance with its types, constants and settings. Changes to the copy, such as new definitions or a different endianness, don't affect the original. Enum and flag members of a copy compare and hash equal to those of the original and are instances of the original enum, e.g. `c2.Color.RED == cs.Color.RED` and `isinstance(c2.Color.RED, cs.Color)`, but they are separate objects: `c2.Color.RED is not cs.Color.RED`.
 - `copy(endian=...)` returns a copy with that endianness, e.g. `cs.copy(endian=">").uint16(b"\x00\x01")` is 1.
+- `autoskip` argument for `hexdump()` and `dumpstruct()`, which replaces a run of lines with only null bytes with a single `*`.
 
 ### Changed
 
@@ -39,6 +40,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `obj.dumps()` and `obj.write()` no longer create a `functools.partial` on every access. As a result, they no longer accept a `value` argument.
 - `dumpstruct` can return a tree of all fields with their offset, size and value, with `output="dict"` or `output="json"`. `dumpstruct` and `hexdump` moved from `dissect.cstruct.util` to `dissect.cstruct.dump`.
 - `dumpstruct` shows the fields of every element of an array of structures or unions.
+- The arguments of `hexdump()` after `data` are keyword-only, e.g. `hexdump(data, offset=0x10)` instead of `hexdump(data, None, 0x10)`.
+- `dumpstruct()` has a new `autoskip` argument before `output`, so pass `output` as a keyword. A positional `output`, e.g. `dumpstruct(obj, None, 0, False, "string")`, is now taken as `autoskip`, and the result is printed instead of returned.
+- `hexdump()` prints with colors by default. Disable them with `pretty=False` or the `NO_COLOR` environment variable.
 - Errors are subclasses of `dissect.cstruct.Error`: `DefinitionError` for invalid definitions, `ReadError` for data that can't be parsed and `WriteError` for values that can't be written. All three are also subclasses of `ValueError`.
   - A short read raises `dissect.cstruct.exception.EOFError`, which is a subclass of `Error` and of the built-in `EOFError`. This has also been made more consistent in many places, such as `wchar`, which previously raised a `UnicodeDecodeError`.
   - Arithmetic errors in expressions, such as division by zero, now raise a `ReadError`.
