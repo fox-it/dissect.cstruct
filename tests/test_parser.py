@@ -303,7 +303,9 @@ def test_enum_flag_digit_member_name(cs: cstruct) -> None:
     cdef = """
     enum test_enum : uint8 {
         32BIT = 1,
-        64BIT = 2
+        64BIT = 2,
+        2LAYER = 3,
+        01BIT = 4
     };
 
     flag test_flag : uint8 {
@@ -315,6 +317,9 @@ def test_enum_flag_digit_member_name(cs: cstruct) -> None:
 
     assert cs.test_enum["32BIT"] == 1
     assert cs.test_enum["64BIT"] == 2
+    # Not a number with an L suffix or an octal number
+    assert cs.test_enum["2LAYER"] == 3
+    assert cs.test_enum["01BIT"] == 4
     assert cs.test_flag["32BIT"] == 1
     assert cs.test_flag["64BIT"] == 2
 
@@ -330,7 +335,7 @@ def test_enum_flag_digit_member_name(cs: cstruct) -> None:
         ("enum a.b { X };", "a.b"),
         ("enum a { X.Y };", "X.Y"),
         ("enum a { 1.5 };", "1.5"),
-        ("enum a { 32BIT.X };", "BIT.X"),
+        ("enum a { 32BIT.X };", "32BIT.X"),
     ],
 )
 def test_name_with_dot(cs: cstruct, cdef: str, name: str) -> None:
@@ -950,6 +955,9 @@ def test_error_context(cs: cstruct) -> None:
         ("data\r", "data"),
         # Anything that isn't only strings is kept as it is, like other macro-like constants
         ('"a" + 1', '"a" + 1'),
+        ("1.2.3", "1.2.3"),
+        ("1.5f", "1.5f"),
+        ("10ms", "10ms"),
     ],
 )
 def test_define_value(cs: cstruct, value: str, expected: int | str | bytes) -> None:

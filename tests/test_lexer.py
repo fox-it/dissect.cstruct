@@ -35,6 +35,11 @@ from dissect.cstruct.lexer import TokenType, tokenize
         ("0o777", [TokenType.NUMBER], ["0o777"]),
         ("3.14", [TokenType.NUMBER], ["3.14"]),
         ("1.", [TokenType.NUMBER], ["1."]),
+        # Letters after the digits are part of the number, like in C, e.g. for an enum member named 32BIT
+        ("32BIT", [TokenType.NUMBER], ["32BIT"]),
+        ("2LAYER", [TokenType.NUMBER], ["2LAYER"]),
+        ("01BIT", [TokenType.NUMBER], ["01BIT"]),
+        ("2É", [TokenType.NUMBER], ["2É"]),
         ("{", [TokenType.LBRACE], ["{"]),
         ("}", [TokenType.RBRACE], ["}"]),
         ("[", [TokenType.LBRACKET], ["["]),

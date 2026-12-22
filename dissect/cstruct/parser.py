@@ -457,13 +457,8 @@ class CStyleParser(Parser):
             self._assert_not_eof()
 
             # For historical reasons, we allow enum/flag member names to start with a digit
-            # E.g. `32BIT`
-            if self._at(TokenType.NUMBER):
-                member_name = self._expect_name(TokenType.NUMBER).value
-                if self._at(TokenType.IDENTIFIER):
-                    member_name += self._expect_name(TokenType.IDENTIFIER).value
-            else:
-                member_name = self._expect_name(TokenType.IDENTIFIER).value
+            # E.g. `32BIT`, which the lexer gives as a number
+            member_name = self._expect_name(TokenType.NUMBER, TokenType.IDENTIFIER).value
 
             if self._match(TokenType.EQUALS):
                 # A directive also ends the value, e.g. #endif after the last member without a comma

@@ -364,11 +364,16 @@ class Lexer:
             # Strip C-style suffixes (ULL, ull, ul, u, l, ll, etc.)
             self._read_while("uUlL")
 
-            # Convert octal: leading 0 without 0x/0b → insert 'o'
-            if len(raw) > 1 and raw[0] == "0" and raw[1].lower() not in ("x", "b", "o"):
-                if raw[1] not in "01234567":
-                    raise self._error("invalid octal literal")
-                raw = raw[0] + "o" + raw[1:]
+        # Like a C preprocessing number, letters after the digits are part of it, e.g. 32BIT or 2LAYER, which only an
+        # enum member name can be
+        if self._read_while(lambda ch: ch.isalnum() or ch in "_."):
+            return self._get(start, self._pos)
+
+        # Convert octal: leading 0 without 0x/0b → insert 'o'
+        if not is_float and len(raw) > 1 and raw[0] == "0" and raw[1].lower() not in ("x", "b", "o"):
+            if raw[1] not in "01234567":
+                raise self._error("invalid octal literal")
+            raw = raw[0] + "o" + raw[1:]
 
         return raw
 
