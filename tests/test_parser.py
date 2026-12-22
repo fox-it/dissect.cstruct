@@ -745,6 +745,20 @@ def test_preprocessor_define_from_enum_in_struct(cs: cstruct) -> None:
             """,
         ),
         (
+            """
+            struct test {
+                uint8 a;
+                uint8 b : 1.5;
+            };
+            """,
+            """\
+            line 4: expected an integer bit field width, got 1.5
+              2: struct test {
+              3:     uint8 a;
+              4:     uint8 b : 1.5;
+            """,
+        ),
+        (
             # The size refers to a field, so it can't be evaluated until the structure is read
             """
             struct test {
@@ -854,7 +868,7 @@ def test_preprocessor_define_from_enum_in_struct(cs: cstruct) -> None:
     ],
 )
 def test_expression_invalid(cs: cstruct, cdef: str, message: str) -> None:
-    """Test that a constant, array size or enum value that is missing or can't be evaluated is an error at its line."""
+    """Test that an invalid constant, array size, enum value or bit field width is an error at its line."""
     cs.load("#define N LENGTH")
 
     with pytest.raises(ParserError) as exc_info:

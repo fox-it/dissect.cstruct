@@ -554,7 +554,12 @@ class CStyleParser(Parser):
         # Bitfield
         bits = None
         if self._match(TokenType.COLON):
-            bits = int(self._expect(TokenType.NUMBER).value, 0)
+            token = self._expect(TokenType.NUMBER)
+            try:
+                bits = int(token.value, 0)
+            except ValueError:
+                # E.g. 1.5
+                raise self._error(f"expected an integer bit field width, got {token.value}", token=token) from None
 
         return type_, name.strip(), bits
 
