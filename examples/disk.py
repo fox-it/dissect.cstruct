@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["dissect.cstruct"]
+# dependencies = ["dissect.cstruct>=5"]
 # ///
 from __future__ import annotations
 
