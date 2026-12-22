@@ -19,7 +19,7 @@ class Int(int, BaseType):
     __signed__: bool
 
     if TYPE_CHECKING:
-        # Calling the type also parses data, e.g. int24(fh) or int24(b"\x01\x00\x00", endian=">")
+
         def __new__(
             cls,
             value: int | str | bytes | bytearray | memoryview | BinaryIO = ...,

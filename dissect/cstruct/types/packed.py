@@ -59,7 +59,7 @@ class Packed(BaseType, Generic[T], metaclass=PackedMetaType):
     __signed__: bool
 
     if TYPE_CHECKING:
-        # Calling the type also parses data, e.g. uint32(fh) or uint32(b"\x01\x00\x00\x00", endian=">")
+
         def __new__(
             cls,
             value: T | str | bytes | bytearray | memoryview | BinaryIO = ...,

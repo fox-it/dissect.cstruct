@@ -18,7 +18,6 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 # A field also accepts values of the Python type that its type is based on, e.g. 1 for a uint8 field
-# The stub refers to modules by names that a C name can't hide, e.g. a field named int or builtins
 _VALUE_TYPES = {
     int: "__builtins__.int",
     float: "__builtins__.float",

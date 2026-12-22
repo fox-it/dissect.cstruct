@@ -22,7 +22,7 @@ class LEB128(int, BaseType):
     __signed__: bool
 
     if TYPE_CHECKING:
-        # Calling the type also parses data, e.g. uleb128(fh) or uleb128(b"\x01", endian=">")
+
         def __new__(
             cls,
             value: int | str | bytes | bytearray | memoryview | BinaryIO = ...,

@@ -656,7 +656,6 @@ class cstruct:
 
     if TYPE_CHECKING:
         # ruff: noqa: PYI042
-        # Without TypeAlias, mypy takes these for variables, and gives e.g. uint8 a base of type Any
         _int: TypeAlias = int
         _float: TypeAlias = float
 
