@@ -4,10 +4,13 @@
 # ///
 from __future__ import annotations
 
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from dissect.cstruct import cstruct
 from dissect.cstruct.types import BaseType
+
+if TYPE_CHECKING:
+    from dissect.cstruct.cstruct import Endianness
 
 
 class ProtobufVarint(BaseType):
@@ -22,11 +25,11 @@ class ProtobufVarint(BaseType):
     """
 
     @classmethod
-    def _read(cls, stream: BinaryIO, context: dict[str, Any] | None = None) -> int:
+    def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> int:
         return decode_varint(stream)
 
     @classmethod
-    def _write(cls, stream: BinaryIO, data: int) -> int:
+    def _write(cls, stream: BinaryIO, data: int, *, endian: Endianness) -> int:
         return stream.write(encode_varint(data))
 
 
