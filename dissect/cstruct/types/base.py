@@ -414,6 +414,10 @@ def _instance_write(self: BaseType, stream: BinaryIO, *, endian: AllowedEndianne
 class BaseType(metaclass=MetaType):
     """Base class for cstruct type classes."""
 
+    if TYPE_CHECKING:
+
+        def __init__(self, /, *args, **kwargs) -> None: ...
+
     dumps = _overload(MetaType.dumps, _instance_dumps)
     write = _overload(MetaType.write, _instance_write)
 
