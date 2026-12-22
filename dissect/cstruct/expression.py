@@ -304,7 +304,12 @@ class Expression(TokenCursor):
 
         while (token := self._current()).type != TokenType.EOF:
             if token.type == TokenType.NUMBER:
-                output.append((TokenType.NUMBER, int(self._take().value, 0)))
+                self._take()
+                try:
+                    output.append((TokenType.NUMBER, int(token.value, 0)))
+                except ValueError:
+                    # E.g. 1.5f or 2LAYER
+                    raise self._error(f"invalid number {token.value!r}") from None
                 operands += 1
 
             elif token.type in OPERATORS:

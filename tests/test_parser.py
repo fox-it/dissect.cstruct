@@ -88,8 +88,16 @@ def test_struct_variables(cs: cstruct) -> None:
         ("struct a { uint8 x; } b c;", "line 1: expected ;, got c"),
         ("struct a { uint8 x; } 1;", "line 1: expected ;, got 1"),
         ("struct a { uint8 x; } , b;", "line 1: expected ;, got ,"),
-        ("struct a { uint8 x; } b,;", "line 1: expected one of .*, got ;"),
-        ("struct a { uint8 x; } *;", "line 1: expected one of .*, got ;"),
+        (
+            "struct a { uint8 x; } b,;",
+            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or FLAG or TYPEDEF, "
+            "got ;",
+        ),
+        (
+            "struct a { uint8 x; } *;",
+            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or FLAG or TYPEDEF, "
+            "got ;",
+        ),
         ("struct a { uint8 x; } b[2;", "line 1: expected ], got end of input"),
         ("struct a { uint8 x; } b : 4;", "line 1: variables cannot have bitfields"),
     ],
@@ -303,7 +311,9 @@ def test_enum_flag_digit_member_name(cs: cstruct) -> None:
     cdef = """
     enum test_enum : uint8 {
         32BIT = 1,
-        64BIT = 2
+        64BIT = 2,
+        2LAYER = 3,
+        01BIT = 4
     };
 
     flag test_flag : uint8 {
@@ -315,6 +325,9 @@ def test_enum_flag_digit_member_name(cs: cstruct) -> None:
 
     assert cs.test_enum["32BIT"] == 1
     assert cs.test_enum["64BIT"] == 2
+    # Not a number with an L suffix or an octal number
+    assert cs.test_enum["2LAYER"] == 3
+    assert cs.test_enum["01BIT"] == 4
     assert cs.test_flag["32BIT"] == 1
     assert cs.test_flag["64BIT"] == 2
 
@@ -330,7 +343,7 @@ def test_enum_flag_digit_member_name(cs: cstruct) -> None:
         ("enum a.b { X };", "a.b"),
         ("enum a { X.Y };", "X.Y"),
         ("enum a { 1.5 };", "1.5"),
-        ("enum a { 32BIT.X };", "BIT.X"),
+        ("enum a { 32BIT.X };", "32BIT.X"),
     ],
 )
 def test_name_with_dot(cs: cstruct, cdef: str, name: str) -> None:
@@ -363,6 +376,8 @@ def test_define(cs: cstruct) -> None:
     #define BYTES_CONCAT BYTES b"!"
     #define STR_AND_NUMBER "a" CONST
     #define RAW_AND_RAW RAW RAW
+    #define THÉ "tea"
+    #define STR_CONCAT_UNICODE "du " THÉ
     """
     cs.load(cdef)
 
@@ -385,6 +400,7 @@ def test_define(cs: cstruct) -> None:
     # Adjacent strings and constants that are strings are concatenated like in C
     assert cs.consts["STR_CONCAT"] == "say hello"
     assert cs.consts["BYTES_CONCAT"] == b"world!"
+    assert cs.consts["STR_CONCAT_UNICODE"] == "du tea"
     # A constant that isn't a string can't be concatenated, so the value is kept as it is
     assert cs.consts["STR_AND_NUMBER"] == '"a" CONST'
     # Without a string in the value we don't know whether these are strings, they could also just be raw values
@@ -737,6 +753,34 @@ def test_preprocessor_define_from_enum_in_struct(cs: cstruct) -> None:
             """,
         ),
         (
+            """
+            struct test {
+                uint8 a;
+                uint8 b : 1.5;
+            };
+            """,
+            """\
+            line 4: expected an integer bit field width, got 1.5
+              2: struct test {
+              3:     uint8 a;
+              4:     uint8 b : 1.5;
+            """,
+        ),
+        (
+            """
+            struct test {
+                uint8 a;
+                char  b[2x];
+            };
+            """,
+            """\
+            line 4: invalid number '2x'
+              2: struct test {
+              3:     uint8 a;
+              4:     char  b[2x];
+            """,
+        ),
+        (
             # The size refers to a field, so it can't be evaluated until the structure is read
             """
             struct test {
@@ -846,7 +890,7 @@ def test_preprocessor_define_from_enum_in_struct(cs: cstruct) -> None:
     ],
 )
 def test_expression_invalid(cs: cstruct, cdef: str, message: str) -> None:
-    """Test that a constant, array size or enum value that is missing or can't be evaluated is an error at its line."""
+    """Test that an invalid constant, array size, enum value or bit field width is an error at its line."""
     cs.load("#define N LENGTH")
 
     with pytest.raises(ParserError) as exc_info:
@@ -909,6 +953,12 @@ def test_error_context(cs: cstruct) -> None:
         """.rstrip()
     )
 
+    # A line continuation is a line too, like in C, so the error is on line 4, which shows the joined lines
+    src = "#define A \\\n    1\nstruct a {\n    uint8 x.y;\n};"
+    with pytest.raises(ParserError, match="line 4:") as exc_info:
+        cs.load(src)
+    assert str(exc_info.value) == "line 4: name 'x.y' cannot contain a dot\n  2: \n  3: struct a {\n  4:     uint8 x.y;"
+
 
 @pytest.mark.parametrize(
     ("value", "expected"),
@@ -935,6 +985,10 @@ def test_error_context(cs: cstruct) -> None:
         ('"a\\\\"', "a\\"),
         ('"a   b"', "a   b"),
         ('b"\\xff"', b"\xff"),
+        # Other characters stay as they are in strings, and are UTF-8 in bytes, like in C
+        ('"thé 日本"', "thé 日本"),
+        ('b"thé"', b"th\xc3\xa9"),
+        ('"\\xe9\\u65e5"', "é日"),
         # Line continuations are joined first
         ('"a\\\nb"', "ab"),
         ("1 /* c */ + \\\n 2", 3),
@@ -947,6 +1001,9 @@ def test_error_context(cs: cstruct) -> None:
         ("data\r", "data"),
         # Anything that isn't only strings is kept as it is, like other macro-like constants
         ('"a" + 1', '"a" + 1'),
+        ("1.2.3", "1.2.3"),
+        ("1.5f", "1.5f"),
+        ("10ms", "10ms"),
     ],
 )
 def test_define_value(cs: cstruct, value: str, expected: int | str | bytes) -> None:

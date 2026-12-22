@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 
 # A string or the name of a constant in the value of a define
-_RE_DEFINE_STRING = re.compile(r"""\s*(?:([bB]?)(["'])((?:\\.|(?!\2)[^\\\n])*)\2|([a-zA-Z_.][a-zA-Z0-9_.]*))""")
+_RE_DEFINE_STRING = re.compile(r"""\s*(?:([bB]?)(["'])((?:\\.|(?!\2)[^\\\n])*)\2|([^\W\d][\w.]*))""")
 
 
 class Parser(TokenCursor):
@@ -56,8 +56,9 @@ class Parser(TokenCursor):
 
 
 def _join_line_continuations(string: str) -> str:
-    # Join lines ending with backslash
-    return re.sub(r"\\\r?\n", "", string)
+    # Join lines ending with backslash, and put the removed newlines after the joined line, so the lines after it keep
+    # their line number, e.g. "#define A \\\n    1\nB" becomes "#define A     1\n\nB"
+    return re.sub(r"(?m)^(?:.*\\\r?\n)+.*", lambda m: re.sub(r"\\\r?\n", "", m[0]) + "\n" * m[0].count("\n"), string)
 
 
 class CStyleParser(Parser):
@@ -203,9 +204,12 @@ class CStyleParser(Parser):
                 while pos < len(value) and (match := _RE_DEFINE_STRING.match(value, pos)):
                     is_bytes, _, string, name = match.groups()
                     if name is None:
-                        # Flatten escape sequences
-                        string = string.encode().decode("unicode_escape")
-                        strings.append(string.encode("latin-1") if is_bytes else string)
+                        # Flatten escape sequences, and keep other characters, e.g. "é" stays "é"
+                        if is_bytes:
+                            # E.g. b"é" is b"\xc3\xa9", the UTF-8 of é, like in C
+                            strings.append(string.encode().decode("unicode_escape").encode("latin-1"))
+                        else:
+                            strings.append(string.encode("latin-1", "backslashreplace").decode("unicode_escape"))
                     elif isinstance(constant := self.cs.consts.get(name), (str, bytes)):
                         strings.append(constant)
                     else:
@@ -457,13 +461,8 @@ class CStyleParser(Parser):
             self._assert_not_eof()
 
             # For historical reasons, we allow enum/flag member names to start with a digit
-            # E.g. `32BIT`
-            if self._at(TokenType.NUMBER):
-                member_name = self._expect_name(TokenType.NUMBER).value
-                if self._at(TokenType.IDENTIFIER):
-                    member_name += self._expect_name(TokenType.IDENTIFIER).value
-            else:
-                member_name = self._expect_name(TokenType.IDENTIFIER).value
+            # E.g. `32BIT`, which the lexer gives as a number
+            member_name = self._expect_name(TokenType.NUMBER, TokenType.IDENTIFIER).value
 
             if self._match(TokenType.EQUALS):
                 # A directive also ends the value, e.g. #endif after the last member without a comma
@@ -555,7 +554,12 @@ class CStyleParser(Parser):
         # Bitfield
         bits = None
         if self._match(TokenType.COLON):
-            bits = int(self._expect(TokenType.NUMBER).value, 0)
+            token = self._expect(TokenType.NUMBER)
+            try:
+                bits = int(token.value, 0)
+            except ValueError:
+                # E.g. 1.5
+                raise self._error(f"expected an integer bit field width, got {token.value}", token=token) from None
 
         return type_, name.strip(), bits
 

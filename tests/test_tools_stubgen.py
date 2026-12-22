@@ -422,7 +422,8 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
                 uint8 type;
                 uint8 None;
                 uint8 class;
-                uint8 b;
+                uint8 ﬁx;
+                uint8 café;
             };
             """,
             """
@@ -430,9 +431,10 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
                 type: uint8
                 # None: uint8
                 # class: uint8
-                b: uint8
+                # ﬁx: uint8
+                café: uint8
                 @__typing__.overload
-                def __init__(self, /, type: uint8 | __builtin__.int | None = ..., *, b: uint8 | __builtin__.int | None = ...): ...
+                def __init__(self, /, type: uint8 | __builtin__.int | None = ..., *, café: uint8 | __builtin__.int | None = ...): ...
                 @__typing__.overload
                 def __init__(self, fh: __builtin__.bytes | __builtin__.memoryview | __builtin__.bytearray | __typing__.BinaryIO, /): ...
 

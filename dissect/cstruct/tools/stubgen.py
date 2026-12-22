@@ -8,6 +8,7 @@ import textwrap
 from keyword import iskeyword
 from pathlib import Path
 from typing import TYPE_CHECKING
+from unicodedata import is_normalized
 
 import dissect.cstruct
 from dissect.cstruct import types
@@ -62,7 +63,8 @@ def _base_name(type_: type[types.BaseType]) -> str:
 
 def _is_valid_name(name: str) -> bool:
     """Return whether Python can declare the name, e.g. ``type`` can be declared, but ``None`` and ``class`` can't."""
-    return name.isidentifier() and not iskeyword(name) and name != "__debug__"
+    # Python normalizes names in code
+    return name.isidentifier() and is_normalized("NFKC", name) and not iskeyword(name) and name != "__debug__"
 
 
 def _is_valid_cstruct_name(name: str) -> bool:
