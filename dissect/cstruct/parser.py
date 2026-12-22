@@ -339,7 +339,8 @@ class CStyleParser(Parser):
                 raise self._error("typedefs cannot have bitfields")
 
             # For convenience, we assign the typedef name to anonymous structs/unions
-            if issubclass(base_type, Structure) and base_type.__anonymous__:
+            # Only a name without a pointer or array is the struct itself, e.g. A in `typedef struct { ... } *PA, A;`
+            if type_ is base_type and issubclass(base_type, Structure) and base_type.__anonymous__:
                 base_type.__anonymous__ = False
                 base_type.__name__ = name
                 base_type.__qualname__ = name

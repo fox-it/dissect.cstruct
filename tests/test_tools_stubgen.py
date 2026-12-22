@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import textwrap
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 import pytest
 
+from dissect.cstruct.declarative import Struct, uint8
 from dissect.cstruct.tools import stubgen
+from dissect.cstruct.types import BaseType
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from dissect.cstruct.cstruct import cstruct
+    from dissect.cstruct.cstruct import Endianness, cstruct
 
 
 @pytest.mark.parametrize(
@@ -93,6 +95,23 @@ if TYPE_CHECKING:
 
             """,
             id="only-invalid-names",
+        ),
+        pytest.param(
+            """
+            enum Test {
+                name = 0,
+                value = 1,
+                other = 2,
+            };
+            """,
+            """
+            class Test(Enum):
+                name = ...  # type: ignore
+                value = ...  # type: ignore
+                other = ...
+
+            """,
+            id="name-of-base",
         ),
         pytest.param(
             """
@@ -257,6 +276,34 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
         pytest.param(
             """
             struct Test {
+                struct {
+                    uint8 a;
+                } x, y, *p;
+            };
+            """,
+            """
+            class Test(Structure):
+                class __anonymous_0__(Structure):
+                    a: uint8
+                    @__typing__.overload
+                    def __init__(self, /, a: uint8 | __builtins__.int | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
+
+                x: __anonymous_0__
+                y: __anonymous_0__
+                p: Pointer[__anonymous_0__]
+                @__typing__.overload
+                def __init__(self, /, x: __anonymous_0__ | None = ..., y: __anonymous_0__ | None = ..., p: Pointer[__anonymous_0__] | __builtins__.int | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
+
+            """,  # noqa: E501
+            id="anonymous-nested-pointer-and-names",
+        ),
+        pytest.param(
+            """
+            struct Test {
                 void pad[4];
             };
             """,
@@ -411,6 +458,25 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
             """,  # noqa: E501
             id="field-invalid-name-last",
         ),
+        pytest.param(
+            """
+            struct Test {
+                uint8 write;
+                uint8 read;
+            };
+            """,
+            """
+            class Test(Structure):
+                write: uint8  # type: ignore
+                read: uint8
+                @__typing__.overload
+                def __init__(self, /, write: uint8 | __builtins__.int | None = ..., read: uint8 | __builtins__.int | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
+
+            """,  # noqa: E501
+            id="field-name-of-base",
+        ),
     ],
 )
 def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
@@ -513,7 +579,7 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             """,
             """
             class cstruct(cstruct):
-                INT: __typing__.Literal[1] = ...
+                INT: __typing__.Literal[1] = ...  # type: ignore
                 FLOAT: __builtins__.float = ...
                 STRING: __typing__.Literal['hello'] = ...
                 BYTES: __typing__.Literal[b'c'] = ...
@@ -587,6 +653,68 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
 
             """,
             id="typedef-anonymous-enum",
+        ),
+        pytest.param(
+            """
+            typedef struct {
+                uint8 a;
+            } Pair[2];
+
+            struct Test {
+                Pair x;
+            };
+            """,
+            """
+            class cstruct(cstruct):
+                class __anonymous_0__(Structure):
+                    a: cstruct.uint8
+                    @__typing__.overload
+                    def __init__(self, /, a: cstruct.uint8 | __builtins__.int | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
+
+                Pair: __typing__.TypeAlias = Array[cstruct.__anonymous_0__]
+                class Test(Structure):
+                    x: Array[cstruct.__anonymous_0__]
+                    @__typing__.overload
+                    def __init__(self, /, x: Array[cstruct.__anonymous_0__] | __builtins__.list[__typing__.Any] | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
+
+            """,  # noqa: E501
+            id="array-of-anonymous-alias",
+        ),
+        pytest.param(
+            """
+            #define load 1
+
+            struct pointer {
+                uint8 a;
+            };
+
+            struct Test {
+                pointer x;
+            };
+            """,
+            """
+            class cstruct(cstruct):
+                # load: __typing__.Literal[1] = ...
+                # class pointer(Structure):
+                #     a: cstruct.uint8
+                #     @__typing__.overload
+                #     def __init__(self, /, a: cstruct.uint8 | __builtins__.int | None = ...): ...
+                #     @__typing__.overload
+                #     def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
+
+                class Test(Structure):
+                    x: Structure
+                    @__typing__.overload
+                    def __init__(self, /, x: Structure | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
+
+            """,  # noqa: E501
+            id="reserved-names",
         ),
         pytest.param(
             """
@@ -706,6 +834,34 @@ def test_generate_cstruct_stub_empty(cs: cstruct) -> None:
     """
 
     assert stubgen.generate_cstruct_stub(cs) == textwrap.dedent(expected).strip()
+
+
+def test_generate_cstruct_stub_base_not_exported(cs: cstruct) -> None:
+    """Test that a type refers to the closest base class that dissect.cstruct exports, e.g. of a custom type."""
+
+    class Custom(BaseType):
+        @classmethod
+        def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> int:
+            return stream.read(1)[0]
+
+    cs.add_custom_type("Custom", Custom, 1)
+
+    class Node(Struct, cs=cs):
+        a: uint8
+
+    expected = """
+    class cstruct(cstruct):
+        class Custom(BaseType): ...
+
+        class Node(Structure):
+            a: cstruct.uint8
+            @__typing__.overload
+            def __init__(self, /, a: cstruct.uint8 | __builtins__.int | None = ...): ...
+            @__typing__.overload
+            def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
+    """  # noqa: E501
+
+    assert stubgen.generate_cstruct_stub(cs) == textwrap.dedent(expected).strip() + "\n"
 
 
 def test_generate_file_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:

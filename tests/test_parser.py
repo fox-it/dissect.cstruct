@@ -211,10 +211,18 @@ def test_struct_names(cs: cstruct) -> None:
     typedef struct c {
         uint32 _;
     } d, e;
+
+    typedef struct {
+        uint32 _;
+    } *pf, f, g[2];
+
+    typedef struct {
+        uint32 _;
+    } h[2];
     """
     cs.load(cdef)
 
-    assert all(c in cs.types for c in ("a", "b", "c", "d", "e"))
+    assert all(c in cs.types for c in ("a", "b", "c", "d", "e", "f", "pf", "g", "h"))
 
     assert cs.a.__name__ == "a"
     # For convenience, unnamed structs get the same name as their typedef if they have one
@@ -223,6 +231,11 @@ def test_struct_names(cs: cstruct) -> None:
     assert cs.c.__name__ == "c"
     assert cs.d.__name__ == "c"
     assert cs.e.__name__ == "c"
+    # A pointer or an array isn't the struct itself, so f names the struct, and h[2] leaves it unnamed
+    assert cs.f.__name__ == "f"
+    assert cs.pf.__type__ is cs.f
+    assert cs.g.__type__ is cs.f
+    assert cs.h.__type__.__anonymous__
 
 
 def test_includes(cs: cstruct) -> None:

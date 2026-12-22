@@ -9,8 +9,9 @@ from keyword import iskeyword
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import dissect.cstruct
 from dissect.cstruct import types
-from dissect.cstruct.cstruct import cstruct
+from dissect.cstruct.cstruct import _RESERVED_NAMES, cstruct
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -27,9 +28,46 @@ _VALUE_TYPES = {
 }
 
 
+def _element_type(type_: type[types.BaseType]) -> type[types.BaseType]:
+    """Return the type that a pointer or array type ends in, e.g. uint8 for uint8*[2]."""
+    while issubclass(type_, (types.Pointer, types.BaseArray)):
+        type_ = type_.__type__
+    return type_
+
+
+def _is_inlined(type_: type[types.BaseType]) -> bool:
+    """Return whether only the fields of a structure use the type, e.g. ``struct { ... } x``, so no name declares it."""
+    return (
+        issubclass(type_, types.Structure)
+        and type_.__name__ not in type_.__cs__.types
+        # E.g. typedef struct { ... } foo[2];
+        and all(_element_type(other) is not type_ for other in type_.__cs__.types.values())
+    )
+
+
+def _ignore_override(base: type[types.BaseType], name: str) -> str:
+    """Return a comment that silences type checkers for a name that hides one of the base, e.g. a field named write."""
+    # Without an error code, because mypy and ty only accept their own codes
+    # dir() of an enum leaves out name and value, and type.__dir__() doesn't
+    return "  # type: ignore" if name in type.__dir__(base) else ""
+
+
+def _base_name(type_: type[types.BaseType]) -> str:
+    """Return the name of the closest base class that ``dissect.cstruct`` exports, which the stub refers to.
+
+    E.g. BaseType for a custom type, or Structure for a declarative structure, of which the base class is Struct.
+    """
+    return next(base.__name__ for base in type_.__mro__[1:] if getattr(dissect.cstruct, base.__name__, None) is base)
+
+
 def _is_valid_name(name: str) -> bool:
     """Return whether Python can declare the name, e.g. ``type`` can be declared, but ``None`` and ``class`` can't."""
     return name.isidentifier() and not iskeyword(name) and name != "__debug__"
+
+
+def _is_valid_cstruct_name(name: str) -> bool:
+    """Return whether the name can be an attribute of a cstruct instance, e.g. ``load`` is always the method."""
+    return _is_valid_name(name) and name not in _RESERVED_NAMES
 
 
 def load_module(path: Path, base: Path) -> ModuleType | None:
@@ -97,7 +135,9 @@ def generate_cstruct_stub(cs: cstruct, module_prefix: str = "", cls_name: str = 
         else:
             # Literal can't hold other values, e.g. 2.0 or a member of an anonymous enum, so use their type
             type_hint = next((hint for base, hint in _VALUE_TYPES.items() if isinstance(value, base)), "__typing__.Any")
-        body.append((name, f"{name}: {type_hint} = ..."))
+        # E.g. #define INT 1 hides the type INT, which type checkers see as an incompatible override
+        comment = "  # type: ignore" if name in empty_cs.types else ""
+        body.append((name, f"{name}: {type_hint} = ...{comment}"))
 
     defined_names = set()
 
@@ -113,6 +153,14 @@ def generate_cstruct_stub(cs: cstruct, module_prefix: str = "", cls_name: str = 
             # Its type name, e.g. char[4], isn't declared, so a second typedef of it can't refer to that name
             typehint = generate_typehint(type_, prefix=cs_prefix, module_prefix=module_prefix)
             stub = f"{name}: __typing__.TypeAlias = {typehint}"
+
+            # The structure of e.g. typedef struct { ... } foo[2]; has no name in the types, so declare it here
+            element = _element_type(type_)
+            is_named = element.__name__ in cs.types or element.__name__ in defined_names
+            if issubclass(element, types.Structure) and not is_named:
+                defined_names.add(element.__name__)
+                element_stub = generate_structure_stub(element, cs_prefix=cs_prefix, module_prefix=module_prefix)
+                stub = f"{element_stub}\n{stub}"
         elif type_.__name__ in defined_names:
             # Create an alias to the type if we have already seen it before.
             stub = f"{name}: __typing__.TypeAlias = {generate_typehint(type_, module_prefix=module_prefix)}"
@@ -129,10 +177,10 @@ def generate_cstruct_stub(cs: cstruct, module_prefix: str = "", cls_name: str = 
 
         body.append((name, stub))
 
-    # Python can't declare a name such as None, so it's commented out
-    lines = [textwrap.indent(stub, indent if _is_valid_name(name) else f"{indent}# ") for name, stub in body]
+    # Python can't declare a name such as None, and load stays the method, so they're commented out
+    lines = [textwrap.indent(stub, indent if _is_valid_cstruct_name(name) else f"{indent}# ") for name, stub in body]
     # A class needs a statement, also if all names are commented out
-    if not any(_is_valid_name(name) for name, _ in body):
+    if not any(_is_valid_cstruct_name(name) for name, _ in body):
         lines.append(textwrap.indent("...", prefix=indent))
 
     return "\n".join(header + lines)
@@ -153,9 +201,9 @@ def generate_typehint(
         return f"{module_prefix}Pointer[{generate_typehint(type_.__type__, prefix, module_prefix)}]"
     if issubclass(type_, types.Array):
         return f"{module_prefix}Array[{generate_typehint(type_.__type__, prefix, module_prefix)}]"
-    if not _is_valid_name(type_.__name__):
-        # The stub of a type named e.g. None is commented out, so refer to its base type, e.g. Structure
-        return f"{module_prefix}{type_.__base__.__name__}"
+    if not _is_valid_cstruct_name(type_.__name__):
+        # The stub of a type named e.g. None or load is commented out, so refer to its base type, e.g. Structure
+        return f"{module_prefix}{_base_name(type_)}"
     return f"{prefix}{type_.__name__}"
 
 
@@ -165,7 +213,7 @@ def generate_generic_stub(
     cs_prefix: str = "",
     module_prefix: str = "",
 ) -> str:
-    return f"class {name_prefix}{type_.__name__}({module_prefix}{type_.__base__.__name__}): ...\n"
+    return f"class {name_prefix}{type_.__name__}({module_prefix}{_base_name(type_)}): ...\n"
 
 
 def generate_enum_stub(
@@ -174,9 +222,12 @@ def generate_enum_stub(
     cs_prefix: str = "",
     module_prefix: str = "",
 ) -> str:
-    result = [f"class {name_prefix}{enum.__name__}({module_prefix}{enum.__base__.__name__}):"]
+    result = [f"class {name_prefix}{enum.__name__}({module_prefix}{_base_name(enum)}):"]
     # Python can't declare a member such as None, so it's commented out
-    result.extend(f"    {key} = ..." if _is_valid_name(key) else f"    # {key} = ..." for key in enum.__members__)
+    result.extend(
+        f"    {key} = ...{_ignore_override(enum.__base__, key)}" if _is_valid_name(key) else f"    # {key} = ..."
+        for key in enum.__members__
+    )
     # A class needs a statement, e.g. for enum A { None = 0 }
     if not any(_is_valid_name(key) for key in enum.__members__):
         result.append("    ...")
@@ -191,7 +242,7 @@ def generate_structure_stub(
     cs_prefix: str = "",
     module_prefix: str = "",
 ) -> str:
-    result = [f"class {name_prefix}{structure.__name__}({module_prefix}{structure.__base__.__name__}):"]
+    result = [f"class {name_prefix}{structure.__name__}({module_prefix}{_base_name(structure)}):"]
     indent = " " * 4
 
     # Fields can be named self, so prefix until there's no longer a clash
@@ -200,18 +251,14 @@ def generate_structure_stub(
         instance = f"_{instance}"
 
     arg_hints = {}
+    # A structure that isn't declared under its own name is declared in this class, once, e.g. for struct { ... } x, y;
+    inlined_types = set()
     for field_name, field in structure.__members__.items():
-        inlined = False
-
-        # If it's a structure and not globally defined, add an inline stub for it
-        nested_type = field.type
-        while issubclass(nested_type, types.BaseArray):
-            nested_type = nested_type.__type__
-
-        if issubclass(nested_type, types.Structure) and nested_type.__name__ not in structure.__cs__.types:
-            inlined = True
+        nested_type = _element_type(field.type)
+        inlined = _is_inlined(nested_type)
+        if inlined and nested_type not in inlined_types:
+            inlined_types.add(nested_type)
             inline_stub = generate_structure_stub(nested_type, cs_prefix=cs_prefix, module_prefix=module_prefix)
-
             result.append(textwrap.indent(inline_stub, prefix=indent))
 
         # Character bit fields are integers, e.g. uint8 for char c : 4
@@ -223,7 +270,7 @@ def generate_structure_stub(
 
         # Python can't declare a field such as None, so it's commented out
         prefix = indent if _is_valid_name(field_name) else f"{indent}# "
-        result.append(f"{prefix}{field_name}: {type_hint}")
+        result.append(f"{prefix}{field_name}: {type_hint}{_ignore_override(structure.__base__, field_name)}")
 
     # __init__ takes an anonymous structure or union as one argument instead of its fields
     args = [instance, "/"]
