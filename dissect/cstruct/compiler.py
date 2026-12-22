@@ -1251,7 +1251,7 @@ def _int_to_bytes(type_: type[Int], value: str) -> str:
 
 def _get_attribute(var: str, name: str) -> str:
     """Return the code to get an attribute."""
-    # Python normalizes names outside ASCII in code, e.g. ﬁx to fix
+    # Python normalizes names outside ASCII in code
     if name.isascii() and name.isidentifier() and not iskeyword(name):
         return f"{var}.{name}"
     return f"_getattr({var}, {name!r})"
@@ -1259,7 +1259,7 @@ def _get_attribute(var: str, name: str) -> str:
 
 def _set_attribute(var: str, name: str, value: str) -> str:
     """Return the code to set an attribute."""
-    # Python normalizes names outside ASCII in code, e.g. ﬁx to fix
+    # Python normalizes names outside ASCII in code
     if name.isascii() and name.isidentifier() and not iskeyword(name):
         return f"{var}.{name} = {value}"
     return f"_setattr({var}, {name!r}, {value})"

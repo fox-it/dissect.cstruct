@@ -63,7 +63,7 @@ def _base_name(type_: type[types.BaseType]) -> str:
 
 def _is_valid_name(name: str) -> bool:
     """Return whether Python can declare the name, e.g. ``type`` can be declared, but ``None`` and ``class`` can't."""
-    # Python normalizes names in code, e.g. ﬁx to fix
+    # Python normalizes names in code
     return name.isidentifier() and is_normalized("NFKC", name) and not iskeyword(name) and name != "__debug__"
 
 
