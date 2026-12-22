@@ -550,6 +550,8 @@ def test_multiple_declarators(cs: cstruct) -> None:
     struct test {
         uint32 a, b, c;
         struct { uint8 _; } d, e;
+        char *f, *g, h;
+        uint16 i[2], j;
     };
     """
     cs.load(cdef)
@@ -561,6 +563,17 @@ def test_multiple_declarators(cs: cstruct) -> None:
     assert cs.test.__members__["c"].type == cs.uint32
     assert cs.test.__members__["d"].type.__name__ == "__anonymous_0__"
     assert cs.test.__members__["e"].type is cs.test.__members__["d"].type
+
+    # Each name starts from the type at the start of the line, like in C
+    assert cs.test.__members__["f"].type.__name__ == "char*"
+    assert cs.test.__members__["g"].type.__name__ == "char*"
+    assert cs.test.__members__["h"].type is cs.char
+    assert cs.test.__members__["i"].type.__name__ == "uint16[2]"
+    assert cs.test.__members__["j"].type is cs.uint16
+
+    # Another name has to follow a comma
+    with pytest.raises(ParserError, match=r"line 1: expected one of .*, got ;"):
+        cs.load("struct test2 { uint8 a,; };")
 
 
 def test_config_flags(cs: cstruct) -> None:

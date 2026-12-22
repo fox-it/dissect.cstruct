@@ -512,28 +512,24 @@ class CStyleParser(Parser):
                 continue
             self._assert_not_eof()
 
-            fields.append(self._parse_field())
+            base_type = self._parse_type_spec()
+
+            # Handle the case where a semicolon follows immediately (e.g., anonymous struct/unions)
+            has_name = not self._at(TokenType.SEMICOLON)
+            if not has_name:
+                fields.append(Field(None, base_type, None))
 
             # Handle multiple fields declared in the same line, e.g., `int x, y, z;` or `struct { ... } a, b;`
-            while self._match(TokenType.COMMA):
-                type_, name, bits = self._parse_field_name(fields[-1].type)
+            # Each name starts from the base type, e.g. b is a char * in `char *a, *b;`, not a char **
+            while has_name:
+                type_, name, bits = self._parse_field_name(base_type)
                 fields.append(Field(name, type_, bits))
+
+                has_name = self._match(TokenType.COMMA)
 
             self._expect(TokenType.SEMICOLON)
 
         return fields
-
-    def _parse_field(self) -> Field:
-        """Parse a single field declaration."""
-        # Regular field: `type name`
-        type_ = self._parse_type_spec()
-
-        # Handle the case where a semicolon follows immediately (e.g., anonymous struct/unions)
-        if self._at(TokenType.SEMICOLON):
-            return Field(None, type_, None)
-
-        type_, name, bits = self._parse_field_name(type_)
-        return Field(name, type_, bits)
 
     def _parse_field_name(self, base_type: type[BaseType]) -> tuple[type[BaseType], str, int | None]:
         """Parses ``'*'* IDENTIFIER ('[' expr? ']')* (':' NUMBER)?``."""
