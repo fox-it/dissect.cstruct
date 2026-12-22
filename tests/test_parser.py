@@ -943,6 +943,10 @@ def test_error_context(cs: cstruct) -> None:
         ('"a\\\\"', "a\\"),
         ('"a   b"', "a   b"),
         ('b"\\xff"', b"\xff"),
+        # Other characters stay as they are in strings, and are UTF-8 in bytes, like in C
+        ('"thé 日本"', "thé 日本"),
+        ('b"thé"', b"th\xc3\xa9"),
+        ('"\\xe9\\u65e5"', "é日"),
         # Line continuations are joined first
         ('"a\\\nb"', "ab"),
         ("1 /* c */ + \\\n 2", 3),

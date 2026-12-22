@@ -203,9 +203,12 @@ class CStyleParser(Parser):
                 while pos < len(value) and (match := _RE_DEFINE_STRING.match(value, pos)):
                     is_bytes, _, string, name = match.groups()
                     if name is None:
-                        # Flatten escape sequences
-                        string = string.encode().decode("unicode_escape")
-                        strings.append(string.encode("latin-1") if is_bytes else string)
+                        # Flatten escape sequences, and keep other characters, e.g. "é" stays "é"
+                        if is_bytes:
+                            # E.g. b"é" is b"\xc3\xa9", the UTF-8 of é, like in C
+                            strings.append(string.encode().decode("unicode_escape").encode("latin-1"))
+                        else:
+                            strings.append(string.encode("latin-1", "backslashreplace").decode("unicode_escape"))
                     elif isinstance(constant := self.cs.consts.get(name), (str, bytes)):
                         strings.append(constant)
                     else:
