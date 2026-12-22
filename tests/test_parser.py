@@ -767,6 +767,20 @@ def test_preprocessor_define_from_enum_in_struct(cs: cstruct) -> None:
             """,
         ),
         (
+            """
+            struct test {
+                uint8 a;
+                char  b[2x];
+            };
+            """,
+            """\
+            line 4: invalid number '2x'
+              2: struct test {
+              3:     uint8 a;
+              4:     char  b[2x];
+            """,
+        ),
+        (
             # The size refers to a field, so it can't be evaluated until the structure is read
             """
             struct test {

@@ -1949,6 +1949,24 @@ def test_structure_write_field_names(cs: cstruct, compiled: bool) -> None:
     assert bytes(cs.test(self=5, cls=6)) == b"\x00\x00\x00\x00\x05\x06"
 
 
+def test_structure_normalized_field_name(cs: cstruct, compiled: bool) -> None:
+    """Test that a field keeps its name when Python normalizes that name in code, e.g. ``ﬁx`` to ``fix``."""
+    cdef = """
+    struct test {
+        uint8   ﬁx;
+        uint8   fix;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    obj = cs.test(b"\x01\x02")
+    assert repr(obj) == "<test ﬁx=0x1 fix=0x2>"
+    assert bytes(obj) == b"\x01\x02"
+    assert obj == cs.test(1, 2)
+
+
 def test_structure_write_none(cs: cstruct, compiled: bool) -> None:
     """Test that values of ``None`` are written with the default value of their type, for every kind of field."""
     cdef = """
