@@ -58,6 +58,8 @@ from dissect.cstruct.lexer import TokenType, tokenize
         (">>", [TokenType.RSHIFT], [">>"]),
         ("a << b", [TokenType.IDENTIFIER, TokenType.LSHIFT, TokenType.IDENTIFIER], ["a", "<<", "b"]),
         ("x >> 2", [TokenType.IDENTIFIER, TokenType.RSHIFT, TokenType.NUMBER], ["x", ">>", "2"]),
+        # Names with letters of any language, like in C
+        ("café Ωmega_2", [TokenType.IDENTIFIER, TokenType.IDENTIFIER], ["café", "Ωmega_2"]),
         ("-1", [TokenType.UNARY_MINUS, TokenType.NUMBER], ["-", "1"]),
         (
             "(0) - 1",
@@ -176,6 +178,10 @@ def test_token(src: str, types: list[TokenType], values: list[str]) -> None:
         ("#define A 1 /* c\n#define B 2\n", "line 1: unterminated comment"),
         ("@", "unexpected character"),
         ("`", "unexpected character"),
+        ("a€", "unexpected character '€'"),
+        # Digits for str.isdigit(), but not for a number in C
+        ("²", "unexpected character '²'"),
+        ("٣", "unexpected character '٣'"),
     ],
 )
 def test_error(src: str, match: str) -> None:

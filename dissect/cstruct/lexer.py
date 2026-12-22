@@ -124,7 +124,8 @@ _SINGLE_CHARS = {
     "~": TokenType.TILDE,
 }
 
-_RE_IDENTIFIER = re.compile(r"[a-zA-Z_.][a-zA-Z0-9_.]*")
+# Like in C, a name can have letters of any language, e.g. café, so it matches every letter that str.isalpha() matches
+_RE_IDENTIFIER = re.compile(r"[^\W\d][\w.]*")
 _RE_WHITESPACE = re.compile(r"[ \t\r\n]+")
 _RE_DEFINE_LITERAL = re.compile(r"""(["'])(?:\\.|(?!\1)[^\\\n])*\1""")
 
@@ -490,7 +491,7 @@ class Lexer:
                 self._take()  # Consume `b`
                 self._emit(TokenType.BYTES, f"b{self._read_string()!r}", line, col)
 
-            elif ch.isdigit():
+            elif ch in "0123456789":
                 self._emit(TokenType.NUMBER, self._read_number(), line, col)
 
             elif ch.isalpha() or ch == "_":

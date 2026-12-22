@@ -363,6 +363,8 @@ def test_define(cs: cstruct) -> None:
     #define BYTES_CONCAT BYTES b"!"
     #define STR_AND_NUMBER "a" CONST
     #define RAW_AND_RAW RAW RAW
+    #define THÉ "tea"
+    #define STR_CONCAT_UNICODE "du " THÉ
     """
     cs.load(cdef)
 
@@ -385,6 +387,7 @@ def test_define(cs: cstruct) -> None:
     # Adjacent strings and constants that are strings are concatenated like in C
     assert cs.consts["STR_CONCAT"] == "say hello"
     assert cs.consts["BYTES_CONCAT"] == b"world!"
+    assert cs.consts["STR_CONCAT_UNICODE"] == "du tea"
     # A constant that isn't a string can't be concatenated, so the value is kept as it is
     assert cs.consts["STR_AND_NUMBER"] == '"a" CONST'
     # Without a string in the value we don't know whether these are strings, they could also just be raw values

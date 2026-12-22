@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 
 # A string or the name of a constant in the value of a define
-_RE_DEFINE_STRING = re.compile(r"""\s*(?:([bB]?)(["'])((?:\\.|(?!\2)[^\\\n])*)\2|([a-zA-Z_.][a-zA-Z0-9_.]*))""")
+_RE_DEFINE_STRING = re.compile(r"""\s*(?:([bB]?)(["'])((?:\\.|(?!\2)[^\\\n])*)\2|([^\W\d][\w.]*))""")
 
 
 class Parser(TokenCursor):
