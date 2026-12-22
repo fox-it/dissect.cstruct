@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sys
 from io import BytesIO
-from typing import TYPE_CHECKING, Any, BinaryIO, ClassVar, TypeVar
+from typing import TYPE_CHECKING, Any, BinaryIO, ClassVar
 
 from dissect.cstruct.exception import EOFError, WriteError
 from dissect.cstruct.types.base import (
@@ -19,20 +19,12 @@ if TYPE_CHECKING:
     from typing_extensions import Self
 
     from dissect.cstruct.cstruct import Endianness
-    from dissect.cstruct.expression import Expression
-
-
-_T = TypeVar("_T", bound=BaseType)
 
 
 class WcharMetaType(MetaType):
     """Metaclass for wide-character and wide-character array types."""
 
-    if TYPE_CHECKING:
-
-        def __getitem__(cls, num_entries: int | str | Expression | None) -> type[WcharArray]: ...
-
-    def __call__(cls: type[_T], *args, **kwargs) -> _T:
+    def __call__(cls, *args, **kwargs) -> Wchar | WcharArray:
         if len(args) == 1 and not kwargs:
             # Handle a few fast path cases
             obj = args[0]
@@ -79,7 +71,7 @@ class WcharArray(str, BaseArray, metaclass=WcharMetaType):
 
     __slots__ = ()
 
-    def __new__(cls, value: str) -> Self:
+    def __new__(cls, value: str = "") -> Self:
         if not isinstance(value, str):
             raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}")
 
@@ -130,7 +122,7 @@ class Wchar(str, BaseType, metaclass=WcharMetaType):
         "!": "utf-16-be",
     }
 
-    def __new__(cls, value: str) -> Self:
+    def __new__(cls, value: str = "") -> Self:
         if not isinstance(value, str):
             raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}")
 

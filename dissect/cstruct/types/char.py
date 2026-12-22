@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from io import BytesIO
-from typing import TYPE_CHECKING, Any, BinaryIO, TypeVar
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from dissect.cstruct.exception import EOFError, WriteError
 from dissect.cstruct.types.base import (
@@ -21,20 +21,12 @@ if TYPE_CHECKING:
     from typing_extensions import Self
 
     from dissect.cstruct.cstruct import Endianness
-    from dissect.cstruct.expression import Expression
-
-
-_T = TypeVar("_T", bound=BaseType)
 
 
 class CharMetaType(MetaType):
     """Metaclass for character and character array types."""
 
-    if TYPE_CHECKING:
-
-        def __getitem__(cls, num_entries: int | str | Expression | None) -> type[CharArray]: ...
-
-    def __call__(cls: type[_T], *args, **kwargs) -> _T:
+    def __call__(cls, *args, **kwargs) -> Char | CharArray:
         if len(args) == 1 and not kwargs:
             # Handle a few fast path cases
             obj = args[0]
@@ -91,7 +83,7 @@ class CharMetaType(MetaType):
 class CharArray(bytes, BaseArray, metaclass=CharMetaType):
     """Character array type for reading and writing byte strings."""
 
-    def __new__(cls, value: bytes | bytearray | memoryview | Iterable[int]) -> Self:
+    def __new__(cls, value: bytes | bytearray | memoryview | Iterable[int] = b"") -> Self:
         if isinstance(value, int):
             raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}")
 
@@ -140,7 +132,7 @@ class Char(bytes, BaseType, metaclass=CharMetaType):
 
     __ArrayType__ = CharArray
 
-    def __new__(cls, value: bytes | int | Iterable[int]) -> Self:
+    def __new__(cls, value: bytes | int | Iterable[int] = b"") -> Self:
         # Convert an int to a single character
         if isinstance(value, int):
             return bytes.__new__(cls, (value,))

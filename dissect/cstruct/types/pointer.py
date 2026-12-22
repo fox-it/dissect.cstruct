@@ -12,22 +12,20 @@ from dissect.cstruct.types.wchar import Wchar
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from typing_extensions import Self
+    from typing_extensions import Never, Self
 
     from dissect.cstruct.cstruct import AllowedEndianness, Endianness
     from dissect.cstruct.types.char import CharArray
     from dissect.cstruct.types.wchar import WcharArray
 
-T = TypeVar("T", bound=BaseType)
-_VoidT = TypeVar("_VoidT", bound=Void)
-_CharT = TypeVar("_CharT", bound=Char)
-_WcharT = TypeVar("_WcharT", bound=Wchar)
+# Covariant, because a pointer only reads its type, e.g. a Pointer[uint8] is a Pointer[BaseType]
+T_co = TypeVar("T_co", bound=BaseType, covariant=True)
 
 
-class Pointer(int, BaseType, Generic[T]):
+class Pointer(int, BaseType, Generic[T_co]):
     """Pointer to some other type."""
 
-    __type__: type[T]
+    __type__: type[T_co]
     __stream: BinaryIO | None
     __context: dict[str, Any] | None
     __endian: Endianness
@@ -103,19 +101,23 @@ class Pointer(int, BaseType, Generic[T]):
     def _write(cls, stream: BinaryIO, data: int, *, endian: Endianness) -> int:
         return cls.__cs__.pointer._write(stream, data, endian=endian)
 
+    # E.g. Pointer[Any], which would otherwise match the void overload below and give None
     @overload
-    def dereference(self: Pointer[_VoidT], *, endian: AllowedEndianness | None = None) -> None: ...
+    def dereference(self: Pointer[Never], *, endian: AllowedEndianness | None = None) -> Any: ...
 
     @overload
-    def dereference(self: Pointer[_CharT], *, endian: AllowedEndianness | None = None) -> CharArray: ...
+    def dereference(self: Pointer[Void], *, endian: AllowedEndianness | None = None) -> None: ...
 
     @overload
-    def dereference(self: Pointer[_WcharT], *, endian: AllowedEndianness | None = None) -> WcharArray: ...
+    def dereference(self: Pointer[Char], *, endian: AllowedEndianness | None = None) -> CharArray: ...
 
     @overload
-    def dereference(self, *, endian: AllowedEndianness | None = None) -> T: ...
+    def dereference(self: Pointer[Wchar], *, endian: AllowedEndianness | None = None) -> WcharArray: ...
 
-    def dereference(self, *, endian: AllowedEndianness | None = None) -> T | CharArray | WcharArray | None:
+    @overload
+    def dereference(self, *, endian: AllowedEndianness | None = None) -> T_co: ...
+
+    def dereference(self, *, endian: AllowedEndianness | None = None) -> T_co | CharArray | WcharArray | None:
         """Dereference the pointer and read the value it points to.
 
         Args:
