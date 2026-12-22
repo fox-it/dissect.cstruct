@@ -11,16 +11,17 @@ from dissect.cstruct.util import _struct, classproperty
 if TYPE_CHECKING:
     from typing_extensions import Self
 
-    from dissect.cstruct.cstruct import Endianness
+    from dissect.cstruct.cstruct import AllowedEndianness, Endianness
 
 
 T = TypeVar("T", int, float)
+_T = TypeVar("_T", bound="Packed")
 
 
 class PackedMetaType(MetaType):
     """Metaclass for packed types."""
 
-    def __call__(cls, *args, **kwargs) -> Packed:
+    def __call__(cls: type[_T], *args, **kwargs) -> _T:
         if len(args) == 1 and not kwargs:
             # Handle a few fast path cases
             obj = args[0]
@@ -56,6 +57,16 @@ class Packed(BaseType, Generic[T], metaclass=PackedMetaType):
 
     __fmt__: str
     __signed__: bool
+
+    if TYPE_CHECKING:
+
+        def __new__(
+            cls,
+            value: T | str | bytes | bytearray | memoryview | BinaryIO = ...,
+            /,
+            *,
+            endian: AllowedEndianness | None = None,
+        ) -> Self: ...
 
     @classmethod
     def __default__(cls) -> Self:

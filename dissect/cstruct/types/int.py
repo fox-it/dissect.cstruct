@@ -10,13 +10,23 @@ from dissect.cstruct.util import ENDIANNESS_TO_BYTEORDER_MAP, classproperty
 if TYPE_CHECKING:
     from typing_extensions import Self
 
-    from dissect.cstruct.cstruct import Endianness
+    from dissect.cstruct.cstruct import AllowedEndianness, Endianness
 
 
 class Int(int, BaseType):
     """Integer type that can span an arbitrary amount of bytes."""
 
     __signed__: bool
+
+    if TYPE_CHECKING:
+
+        def __new__(
+            cls,
+            value: int | str | bytes | bytearray | memoryview | BinaryIO = ...,
+            /,
+            *,
+            endian: AllowedEndianness | None = None,
+        ) -> Self: ...
 
     @classmethod
     def _normalize(cls, value: Any) -> Self:

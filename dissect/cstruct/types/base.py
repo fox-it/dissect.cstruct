@@ -6,18 +6,21 @@ import struct
 import warnings
 from io import SEEK_CUR, BytesIO
 from types import MethodType
-from typing import TYPE_CHECKING, Any, BinaryIO, ClassVar, TypeVar
+from typing import TYPE_CHECKING, Any, BinaryIO, ClassVar, TypeVar, overload
 
 from dissect.cstruct.exception import DefinitionError, EOFError, Error, ReadError, WriteError
 from dissect.cstruct.expression import Expression
 from dissect.cstruct.util import classproperty, normalize_endianness
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from typing_extensions import Self
 
     from dissect.cstruct.cstruct import AllowedEndianness, Endianness, cstruct
+    from dissect.cstruct.types.char import Char, CharArray
+    from dissect.cstruct.types.void import Void, VoidArray
+    from dissect.cstruct.types.wchar import Wchar, WcharArray
 
 
 EOF = -0xE0F  # Negative counts are illegal anyway, so abuse that for our EOF sentinel
@@ -96,6 +99,18 @@ class MetaType(type):
 
         return type.__call__(cls, *args, **kwargs)
 
+    @overload
+    def __getitem__(cls: type[Char], num_entries: int | str | Expression | None) -> type[CharArray]: ...
+
+    @overload
+    def __getitem__(cls: type[Wchar], num_entries: int | str | Expression | None) -> type[WcharArray]: ...
+
+    @overload
+    def __getitem__(cls: type[Void], num_entries: int | str | Expression | None) -> type[VoidArray]: ...
+
+    @overload
+    def __getitem__(cls: type[T], num_entries: int | str | Expression | None) -> type[Array[T]]: ...
+
     def __getitem__(cls, num_entries: int | str | Expression | None) -> type[BaseArray]:
         """Create a new array with the given number of entries."""
         if isinstance(num_entries, str):
@@ -137,7 +152,7 @@ class MetaType(type):
             return result
         return cls(value)
 
-    def reads(cls, data: bytes | memoryview | bytearray, *, endian: AllowedEndianness | None = None) -> Self:  # type: ignore
+    def reads(cls: type[T], data: bytes | memoryview | bytearray, *, endian: AllowedEndianness | None = None) -> T:
         """Parse the given data from a bytes-like object.
 
         Args:
@@ -151,7 +166,9 @@ class MetaType(type):
         endian = normalize_endianness(endian) if endian is not None else cls.__cs__.endian
         return cls._read(BytesIO(data), endian=endian)
 
-    def read(cls, obj: BinaryIO | bytes | memoryview | bytearray, *, endian: AllowedEndianness | None = None) -> Self:  # type: ignore
+    def read(
+        cls: type[T], obj: BinaryIO | bytes | memoryview | bytearray, *, endian: AllowedEndianness | None = None
+    ) -> T:
         """Parse the given data.
 
         Args:
@@ -397,6 +414,10 @@ def _instance_write(self: BaseType, stream: BinaryIO, *, endian: AllowedEndianne
 class BaseType(metaclass=MetaType):
     """Base class for cstruct type classes."""
 
+    if TYPE_CHECKING:
+
+        def __init__(self, /, *args, **kwargs) -> None: ...
+
     dumps = _overload(MetaType.dumps, _instance_dumps)
     write = _overload(MetaType.write, _instance_write)
 
@@ -534,7 +555,7 @@ class BaseArray(BaseType):
 class ArrayMetaType(MetaType):
     """Metaclass for array types."""
 
-    def __call__(cls, *args, **kwargs) -> Array:
+    def __call__(cls: type[T], *args, **kwargs) -> T:
         if len(args) == 1 and not kwargs:
             # Handle a few fast path cases
             obj = args[0]
@@ -586,6 +607,10 @@ class ArrayMetaType(MetaType):
 
 
 class Array(list[T], BaseArray, metaclass=ArrayMetaType):
+    if TYPE_CHECKING:
+        # E.g. uint8[2]([1, 2]), uint8[2](b"\x01\x02", endian=">") or uint8[2](fh)
+        def __init__(self, value: Iterable[Any] = ..., /, *, endian: AllowedEndianness | None = None) -> None: ...
+
     @classmethod
     def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> list[T]:
         return type.__call__(cls, super()._read(stream, context=context, endian=endian))

@@ -77,9 +77,9 @@ class EnumMetaType(EnumMeta, MetaType):
     def __getitem__(cls: type[_S], name: str) -> _S: ...
 
     @overload
-    def __getitem__(cls: type[_S], name: int) -> Array: ...
+    def __getitem__(cls: type[_S], name: int) -> type[Array[_S]]: ...
 
-    def __getitem__(cls: type[_S], name: str | int) -> _S | Array:
+    def __getitem__(cls: type[_S], name: str | int) -> _S | type[Array[_S]]:
         if isinstance(name, str):
             return super().__getitem__(name)
         return MetaType.__getitem__(cls, name)

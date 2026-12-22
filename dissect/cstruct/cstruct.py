@@ -217,15 +217,15 @@ class cstruct:
             | Enum
             | Flag
             | Int
-            | Packed[int]
-            | Packed[float]
+            | Packed[_int]
+            | Packed[_float]
             | Pointer
             | Structure
             | Union
             | Void
             | Wchar
         ]
-        | int
+        | _int
         | str
         | bytes
     ):
@@ -348,7 +348,12 @@ class cstruct:
     addtype = add_type
 
     def add_custom_type(
-        self, name: str, type_: type[BaseType], size: int | None = None, alignment: int | None = None, **kwargs
+        self,
+        name: str,
+        type_: type[BaseType],
+        size: _int | None = None,
+        alignment: _int | None = None,
+        **kwargs,
     ) -> None:
         """Add a custom type.
 
@@ -408,7 +413,7 @@ class cstruct:
         del self.consts[name]
         self.__dict__.pop(name, None)
 
-    def load(self, definition: str, deftype: int | None = None, **kwargs) -> cstruct:
+    def load(self, definition: str, deftype: _int | None = None, **kwargs) -> cstruct:
         """Parse structures from the given definitions using the given definition type.
 
         Definitions can be parsed using different parsers. Currently, there's
@@ -430,7 +435,7 @@ class cstruct:
 
         return self
 
-    def loadfile(self, path: str, deftype: int | None = None, **kwargs) -> None:
+    def loadfile(self, path: str, deftype: _int | None = None, **kwargs) -> None:
         """Load structure definitions from a file.
 
         The given path will be read and parsed using the :meth:`~cstruct.load` function.
@@ -533,9 +538,9 @@ class cstruct:
         self,
         name: str,
         bases: Iterable[object],
-        size: int | None,
+        size: _int | None,
         *,
-        alignment: int | None = None,
+        alignment: _int | None = None,
         attrs: dict[str, Any] | None = None,
     ) -> type[BaseType]:
         """Create a new type class bound to this cstruct instance.
@@ -553,7 +558,7 @@ class cstruct:
         )
         return types.new_class(name, bases, {}, lambda ns: ns.update(attrs))
 
-    def _make_array(self, type_: T, num_entries: int | Expression | None) -> type[Array[T]]:
+    def _make_array(self, type_: T, num_entries: _int | Expression | None) -> type[Array[T]]:
         if isinstance(num_entries, Expression):
             # Only created when parsing a definition, so no point in caching
             return self._make_array_type(type_, num_entries)
@@ -561,10 +566,12 @@ class cstruct:
         # Structures can be dynamically modified, so include the size and alignment in the cache key
         return self._make_array_cached(type_, num_entries, type_.__size__, type_.__alignment__)
 
-    def _make_array_cached(self, type_: T, num_entries: int | None, size: int | None, alignment: int) -> type[Array[T]]:
+    def _make_array_cached(
+        self, type_: T, num_entries: _int | None, size: _int | None, alignment: _int
+    ) -> type[Array[T]]:
         return self._make_array_type(type_, num_entries)
 
-    def _make_array_type(self, type_: T, num_entries: int | Expression | None) -> type[Array[T]]:
+    def _make_array_type(self, type_: T, num_entries: _int | Expression | None) -> type[Array[T]]:
         null_terminated = False
         if num_entries is None:
             null_terminated = True
@@ -590,10 +597,10 @@ class cstruct:
 
         return cast("type[Array]", self._make_type(name, bases, size, alignment=type_.__alignment__, attrs=attrs))
 
-    def _make_int_type(self, name: str, size: int, signed: bool, *, alignment: int | None = None) -> type[Int]:
+    def _make_int_type(self, name: str, size: _int, signed: bool, *, alignment: _int | None = None) -> type[Int]:
         return cast("type[Int]", self._make_type(name, (Int,), size, alignment=alignment, attrs={"__signed__": signed}))
 
-    def _make_packed_type(self, name: str, fmt: str, base: type, *, alignment: int | None = None) -> type[Packed]:
+    def _make_packed_type(self, name: str, fmt: str, base: type, *, alignment: _int | None = None) -> type[Packed]:
         return cast(
             "type[Packed]",
             self._make_type(
@@ -605,10 +612,10 @@ class cstruct:
             ),
         )
 
-    def _make_enum(self, name: str, type_: type[BaseType], values: dict[str, int]) -> type[Enum]:
+    def _make_enum(self, name: str, type_: type[BaseType], values: dict[str, _int]) -> type[Enum]:
         return Enum(self, name, type_, values)
 
-    def _make_flag(self, name: str, type_: type[BaseType], values: dict[str, int]) -> type[Flag]:
+    def _make_flag(self, name: str, type_: type[BaseType], values: dict[str, _int]) -> type[Flag]:
         return Flag(self, name, type_, values)
 
     def _make_pointer(self, target: type[BaseType]) -> type[Pointer]:
@@ -656,8 +663,8 @@ class cstruct:
 
     if TYPE_CHECKING:
         # ruff: noqa: PYI042
-        _int = int
-        _float = float
+        _int: TypeAlias = int
+        _float: TypeAlias = float
 
         # At runtime ``endian`` is a plain attribute that ``__setattr__`` normalizes, so reading it stays fast.
         # Type checkers see a property, so that setting accepts every allowed value and reading gives the
@@ -668,27 +675,28 @@ class cstruct:
         @endian.setter
         def endian(self, value: AllowedEndianness) -> None: ...
 
-        class int8(_int, Packed[_int]): ...
+        # Packed comes first, so that type checkers use its __new__, which also accepts data, e.g. uint8(fh)
+        class int8(Packed[_int], _int): ...
 
-        class uint8(_int, Packed[_int]): ...
+        class uint8(Packed[_int], _int): ...
 
-        class int16(_int, Packed[_int]): ...
+        class int16(Packed[_int], _int): ...
 
-        class uint16(_int, Packed[_int]): ...
+        class uint16(Packed[_int], _int): ...
 
-        class int32(_int, Packed[_int]): ...
+        class int32(Packed[_int], _int): ...
 
-        class uint32(_int, Packed[_int]): ...
+        class uint32(Packed[_int], _int): ...
 
-        class int64(_int, Packed[_int]): ...
+        class int64(Packed[_int], _int): ...
 
-        class uint64(_int, Packed[_int]): ...
+        class uint64(Packed[_int], _int): ...
 
-        class float16(_float, Packed[_float]): ...
+        class float16(Packed[_float], _float): ...
 
-        class float(_float, Packed[_float]): ...
+        class float(Packed[_float], _float): ...
 
-        class double(_float, Packed[_float]): ...
+        class double(Packed[_float], _float): ...
 
         class char(Char): ...
 

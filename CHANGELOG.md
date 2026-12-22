@@ -49,6 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - A value that can't be written raises a `WriteError` with the original error as its cause. The message names the field and index, e.g. `Cannot write s.arr[1].y: ...`.
   - Invalid definitions raise a `DefinitionError`.
   - A constant expression that can't be calculated during `load`, e.g. a division by zero, raises a `ParserError`.
+  - A name with a dot, e.g. `#define a.b 1`, raises a `ParserError`.
   - `offsetof` raises a `TypeError` for a type that isn't a structure, instead of an `AttributeError` or an error about a missing field. In an expression, the errors of `sizeof` and `offsetof` raise a `DefinitionError`.
   - Errors that `load` raises include the line of the definition.
   - `ArraySizeError` is removed. A value that is longer than its static array raises a `WriteError`.

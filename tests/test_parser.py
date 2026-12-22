@@ -211,10 +211,18 @@ def test_struct_names(cs: cstruct) -> None:
     typedef struct c {
         uint32 _;
     } d, e;
+
+    typedef struct {
+        uint32 _;
+    } *pf, f, g[2];
+
+    typedef struct {
+        uint32 _;
+    } h[2];
     """
     cs.load(cdef)
 
-    assert all(c in cs.types for c in ("a", "b", "c", "d", "e"))
+    assert all(c in cs.types for c in ("a", "b", "c", "d", "e", "f", "pf", "g", "h"))
 
     assert cs.a.__name__ == "a"
     # For convenience, unnamed structs get the same name as their typedef if they have one
@@ -223,6 +231,11 @@ def test_struct_names(cs: cstruct) -> None:
     assert cs.c.__name__ == "c"
     assert cs.d.__name__ == "c"
     assert cs.e.__name__ == "c"
+    # A pointer or an array isn't the struct itself, so f names the struct, and h[2] leaves it unnamed
+    assert cs.f.__name__ == "f"
+    assert cs.pf.__type__ is cs.f
+    assert cs.g.__type__ is cs.f
+    assert cs.h.__type__.__anonymous__
 
 
 def test_includes(cs: cstruct) -> None:
@@ -267,12 +280,22 @@ def test_typedef_enum(cs: cstruct) -> None:
         VAL2 = 2,
         VAL3 = 4
     } test_enum;
+
+    typedef flag {
+        FLAG1 = 1
+    } *ptest_flag, test_flag;
     """
     cs.load(cdef)
 
+    # For convenience, unnamed enums and flags get the same name as their typedef, like structs
+    assert cs.test_enum.__name__ == "test_enum"
+    assert repr(cs.test_enum.VAL1) == "<test_enum.VAL1: 1>"
     assert cs.test_enum.VAL1 == 1
     assert cs.test_enum.VAL2 == 2
     assert cs.test_enum.VAL3 == 4
+
+    assert cs.test_flag.__name__ == "test_flag"
+    assert cs.ptest_flag.__type__ is cs.test_flag
 
 
 def test_enum_flag_digit_member_name(cs: cstruct) -> None:
@@ -294,6 +317,27 @@ def test_enum_flag_digit_member_name(cs: cstruct) -> None:
     assert cs.test_enum["64BIT"] == 2
     assert cs.test_flag["32BIT"] == 1
     assert cs.test_flag["64BIT"] == 2
+
+
+@pytest.mark.parametrize(
+    ("cdef", "name"),
+    [
+        ("#define a.b 1", "a.b"),
+        ("struct a.b { uint8 x; };", "a.b"),
+        ("struct a { uint8 x.y; };", "x.y"),
+        ("struct a { uint8 x; } b.c;", "b.c"),
+        ("typedef uint8 a.b;", "a.b"),
+        ("enum a.b { X };", "a.b"),
+        ("enum a { X.Y };", "X.Y"),
+        ("enum a { 1.5 };", "1.5"),
+        ("enum a { 32BIT.X };", "BIT.X"),
+    ],
+)
+def test_name_with_dot(cs: cstruct, cdef: str, name: str) -> None:
+    """Test that a name can't have a dot, which is only valid in a field path in an expression, e.g. ``hdr.size``."""
+    with pytest.raises(ParserError) as exc_info:
+        cs.load(cdef)
+    assert str(exc_info.value) == f"line 1: name {name!r} cannot contain a dot\n  1: {cdef}"
 
 
 def test_define(cs: cstruct) -> None:

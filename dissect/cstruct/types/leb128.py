@@ -10,7 +10,7 @@ from dissect.cstruct.util import classproperty
 if TYPE_CHECKING:
     from typing_extensions import Self
 
-    from dissect.cstruct.cstruct import Endianness
+    from dissect.cstruct.cstruct import AllowedEndianness, Endianness
 
 
 class LEB128(int, BaseType):
@@ -20,6 +20,16 @@ class LEB128(int, BaseType):
     """
 
     __signed__: bool
+
+    if TYPE_CHECKING:
+
+        def __new__(
+            cls,
+            value: int | str | bytes | bytearray | memoryview | BinaryIO = ...,
+            /,
+            *,
+            endian: AllowedEndianness | None = None,
+        ) -> Self: ...
 
     @classmethod
     def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> Self:

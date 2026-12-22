@@ -32,6 +32,7 @@ from dissect.cstruct.types import (
     Structure,
     Union,
     Void,
+    VoidArray,
     Wchar,
     WcharArray,
 )
@@ -89,6 +90,7 @@ __all__ = [
     "Union",
     "UnknownIdentifierError",
     "Void",
+    "VoidArray",
     "Wchar",
     "WcharArray",
     "WriteError",

@@ -20,13 +20,14 @@ if TYPE_CHECKING:
 
     from typing_extensions import Self
 
-    from dissect.cstruct.cstruct import Endianness
+    from dissect.cstruct.cstruct import AllowedEndianness, Endianness
+    from dissect.cstruct.types.base import T
 
 
 class CharMetaType(MetaType):
     """Metaclass for character and character array types."""
 
-    def __call__(cls, *args, **kwargs) -> Char | CharArray:
+    def __call__(cls: type[T], *args, **kwargs) -> T:
         if len(args) == 1 and not kwargs:
             # Handle a few fast path cases
             obj = args[0]
@@ -83,21 +84,33 @@ class CharMetaType(MetaType):
 class CharArray(bytes, BaseArray, metaclass=CharMetaType):
     """Character array type for reading and writing byte strings."""
 
-    def __new__(cls, value: bytes | bytearray | memoryview | Iterable[int]) -> Self:
-        if isinstance(value, int):
-            raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}")
+    if TYPE_CHECKING:
 
-        if isinstance(value, str):
-            raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}, encode to bytes first")
+        def __new__(
+            cls,
+            value: bytes | bytearray | memoryview | Iterable[int] | BinaryIO = ...,
+            /,
+            *,
+            endian: AllowedEndianness | None = None,
+        ) -> Self: ...
 
-        result = bytes.__new__(cls, value)
+    else:
 
-        if not cls.__dynamic__ and (remaining := cls.__num_entries__ - (actual_size := len(result))):
-            if remaining < 0:
-                raise ValueError(f"Expected static array size {cls.__num_entries__}, got {actual_size} instead.")
-            result = bytes.__new__(cls, result + b"\x00" * remaining)
+        def __new__(cls, value: bytes | bytearray | memoryview | Iterable[int] = b"") -> Self:
+            if isinstance(value, int):
+                raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}")
 
-        return result
+            if isinstance(value, str):
+                raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}, encode to bytes first")
+
+            result = bytes.__new__(cls, value)
+
+            if not cls.__dynamic__ and (remaining := cls.__num_entries__ - (actual_size := len(result))):
+                if remaining < 0:
+                    raise ValueError(f"Expected static array size {cls.__num_entries__}, got {actual_size} instead.")
+                result = bytes.__new__(cls, result + b"\x00" * remaining)
+
+            return result
 
     @classmethod
     def __default__(cls) -> Self:
@@ -132,20 +145,32 @@ class Char(bytes, BaseType, metaclass=CharMetaType):
 
     __ArrayType__ = CharArray
 
-    def __new__(cls, value: bytes | int | Iterable[int]) -> Self:
-        # Convert an int to a single character
-        if isinstance(value, int):
-            return bytes.__new__(cls, (value,))
+    if TYPE_CHECKING:
 
-        if isinstance(value, str):
-            raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}, encode to bytes first")
+        def __new__(
+            cls,
+            value: int | bytes | bytearray | memoryview | Iterable[int] | BinaryIO = ...,
+            /,
+            *,
+            endian: AllowedEndianness | None = None,
+        ) -> Self: ...
 
-        result = bytes.__new__(cls, value)
+    else:
 
-        if (actual_size := len(result)) > 1:
-            raise ValueError(f"Expected a single character, got {actual_size} instead.")
+        def __new__(cls, value: bytes | int | Iterable[int] = b"") -> Self:
+            # Convert an int to a single character
+            if isinstance(value, int):
+                return bytes.__new__(cls, (value,))
 
-        return result or cls.__default__()
+            if isinstance(value, str):
+                raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}, encode to bytes first")
+
+            result = bytes.__new__(cls, value)
+
+            if (actual_size := len(result)) > 1:
+                raise ValueError(f"Expected a single character, got {actual_size} instead.")
+
+            return result or cls.__default__()
 
     @classmethod
     def __default__(cls) -> Self:
