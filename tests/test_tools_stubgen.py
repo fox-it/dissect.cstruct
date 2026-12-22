@@ -573,6 +573,23 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
         ),
         pytest.param(
             """
+            typedef enum {
+                RED,
+                GREEN,
+            } *PColor, Color;
+            """,
+            """
+            class cstruct(cstruct):
+                PColor: __typing__.TypeAlias = Pointer[cstruct.Color]
+                class Color(Enum):
+                    RED = ...
+                    GREEN = ...
+
+            """,
+            id="typedef-anonymous-enum",
+        ),
+        pytest.param(
+            """
             #define None 1
             """,
             """

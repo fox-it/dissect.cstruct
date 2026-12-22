@@ -15,12 +15,12 @@ from dissect.cstruct.exception import (
 )
 from dissect.cstruct.expression import Expression
 from dissect.cstruct.lexer import IDENTIFIER_TYPES, TokenCursor, TokenType, format_error_context, join_tokens, tokenize
-from dissect.cstruct.types import BaseArray, BaseType, Field, Structure
+from dissect.cstruct.types import BaseArray, BaseType, Enum, Field, Flag, Structure
 
 if TYPE_CHECKING:
     from dissect.cstruct import cstruct
     from dissect.cstruct.lexer import Token
-    from dissect.cstruct.types import BaseType, Enum, Flag
+    from dissect.cstruct.types import BaseType
 
 
 # A string or the name of a constant in the value of a define
@@ -341,6 +341,11 @@ class CStyleParser(Parser):
             # For convenience, we assign the typedef name to anonymous structs/unions
             if issubclass(base_type, Structure) and base_type.__anonymous__:
                 base_type.__anonymous__ = False
+                base_type.__name__ = name
+                base_type.__qualname__ = name
+            # And to anonymous enums/flags, with the first name without a pointer or array, e.g. Color in
+            # `typedef enum { RED } *PColor, Color;`
+            elif type_ is base_type and issubclass(base_type, (Enum, Flag)) and not base_type.__name__:
                 base_type.__name__ = name
                 base_type.__qualname__ = name
 

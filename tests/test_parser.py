@@ -267,12 +267,22 @@ def test_typedef_enum(cs: cstruct) -> None:
         VAL2 = 2,
         VAL3 = 4
     } test_enum;
+
+    typedef flag {
+        FLAG1 = 1
+    } *ptest_flag, test_flag;
     """
     cs.load(cdef)
 
+    # For convenience, unnamed enums and flags get the same name as their typedef, like structs
+    assert cs.test_enum.__name__ == "test_enum"
+    assert repr(cs.test_enum.VAL1) == "<test_enum.VAL1: 1>"
     assert cs.test_enum.VAL1 == 1
     assert cs.test_enum.VAL2 == 2
     assert cs.test_enum.VAL3 == 4
+
+    assert cs.test_flag.__name__ == "test_flag"
+    assert cs.ptest_flag.__type__ is cs.test_flag
 
 
 def test_enum_flag_digit_member_name(cs: cstruct) -> None:
