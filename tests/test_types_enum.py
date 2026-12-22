@@ -415,16 +415,25 @@ def test_enum_anonymous_struct(cs: cstruct, compiled: bool) -> None:
           nElements = 4
     };
 
+    typedef enum : uint8 {
+          nTypedef = 2
+    } count_t;
+
     struct test {
         uint32  arr[nElements];
+        enum : uint8 { nField = 1 } kind;
+        uint8   arr2[nTypedef + nField];
     };
     """
     cs.load(cdef, compiled=compiled)
 
     test = cs.test
 
-    t = test(b"\xff\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0a\x00\x00\x00")
+    # Like in C, the members of an anonymous enum are constants, also in a typedef or a field
+    assert len(test) == 20
+    t = test(b"\xff\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0a\x00\x00\x00\x01\x02\x03\x04")
     assert t.arr == [255, 0, 0, 10]
+    assert t.arr2 == [2, 3, 4]
 
 
 def test_enum_reference_own_member(cs: cstruct, compiled: bool) -> None:

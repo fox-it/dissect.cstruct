@@ -14,7 +14,15 @@ from dissect.cstruct.exception import (
     UnknownIdentifierError,
 )
 from dissect.cstruct.expression import Expression
-from dissect.cstruct.lexer import IDENTIFIER_TYPES, TokenCursor, TokenType, format_error_context, join_tokens, tokenize
+from dissect.cstruct.lexer import (
+    IDENTIFIER_TYPES,
+    PREPROCESSOR_TYPES,
+    TokenCursor,
+    TokenType,
+    format_error_context,
+    join_tokens,
+    tokenize,
+)
 from dissect.cstruct.types import BaseArray, BaseType, Enum, Field, Flag, Structure
 
 if TYPE_CHECKING:
@@ -166,13 +174,7 @@ class CStyleParser(Parser):
 
                 self._expect(TokenType.SEMICOLON)
             elif token.type in (TokenType.ENUM, TokenType.FLAG):
-                type_ = self._parse_enum_or_flag()
-
-                # If it's an anonymous enum/flag, add its members to the constants for convenience
-                if not type_.__name__:
-                    for k, v in type_.__members__.items():
-                        self.cs.add_const(k, v)
-
+                self._parse_enum_or_flag()
                 self._expect(TokenType.SEMICOLON)
             else:
                 raise self._error(f"unexpected token {token.value!r}")
@@ -464,7 +466,8 @@ class CStyleParser(Parser):
                 member_name = self._expect_name(TokenType.IDENTIFIER).value
 
             if self._match(TokenType.EQUALS):
-                if not (tokens := self._collect_until(TokenType.COMMA, TokenType.RBRACE)):
+                # A directive also ends the value, e.g. #endif after the last member without a comma
+                if not (tokens := self._collect_until(TokenType.COMMA, TokenType.RBRACE, *PREPROCESSOR_TYPES)):
                     raise self._error("expected an expression")
 
                 try:
@@ -494,8 +497,12 @@ class CStyleParser(Parser):
 
             if name is not None:
                 # Register the enum/flag type if it has a name
-                # Anonymous enums/flags are handled in the top level parse loop
                 self.cs.add_type(type_.__name__, type_)
+            else:
+                # Like in C, the members of an anonymous enum/flag are constants, also in a typedef or a field,
+                # e.g. RED for `typedef enum { RED } Color;`
+                for k, v in type_.__members__.items():
+                    self.cs.add_const(k, v)
         except DefinitionError as e:
             raise self._located(e, start_token) from e
 
@@ -512,28 +519,24 @@ class CStyleParser(Parser):
                 continue
             self._assert_not_eof()
 
-            fields.append(self._parse_field())
+            base_type = self._parse_type_spec()
+
+            # Handle the case where a semicolon follows immediately (e.g., anonymous struct/unions)
+            has_name = not self._at(TokenType.SEMICOLON)
+            if not has_name:
+                fields.append(Field(None, base_type, None))
 
             # Handle multiple fields declared in the same line, e.g., `int x, y, z;` or `struct { ... } a, b;`
-            while self._match(TokenType.COMMA):
-                type_, name, bits = self._parse_field_name(fields[-1].type)
+            # Each name starts from the base type, e.g. b is a char * in `char *a, *b;`, not a char **
+            while has_name:
+                type_, name, bits = self._parse_field_name(base_type)
                 fields.append(Field(name, type_, bits))
+
+                has_name = self._match(TokenType.COMMA)
 
             self._expect(TokenType.SEMICOLON)
 
         return fields
-
-    def _parse_field(self) -> Field:
-        """Parse a single field declaration."""
-        # Regular field: `type name`
-        type_ = self._parse_type_spec()
-
-        # Handle the case where a semicolon follows immediately (e.g., anonymous struct/unions)
-        if self._at(TokenType.SEMICOLON):
-            return Field(None, type_, None)
-
-        type_, name, bits = self._parse_field_name(type_)
-        return Field(name, type_, bits)
 
     def _parse_field_name(self, base_type: type[BaseType]) -> tuple[type[BaseType], str, int | None]:
         """Parses ``'*'* IDENTIFIER ('[' expr? ']')* (':' NUMBER)?``."""

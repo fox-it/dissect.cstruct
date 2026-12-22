@@ -89,6 +89,7 @@ _PP_KEYWORDS = {
     "endif": TokenType.PP_ENDIF,
     "include": TokenType.PP_INCLUDE,
 }
+PREPROCESSOR_TYPES = tuple(_PP_KEYWORDS.values())
 
 _C_KEYWORDS = {
     "sizeof": TokenType.SIZEOF,
