@@ -917,6 +917,12 @@ def test_error_context(cs: cstruct) -> None:
         """.rstrip()
     )
 
+    # A line continuation is a line too, like in C, so the error is on line 4, which shows the joined lines
+    src = "#define A \\\n    1\nstruct a {\n    uint8 x.y;\n};"
+    with pytest.raises(ParserError, match="line 4:") as exc_info:
+        cs.load(src)
+    assert str(exc_info.value) == "line 4: name 'x.y' cannot contain a dot\n  2: \n  3: struct a {\n  4:     uint8 x.y;"
+
 
 @pytest.mark.parametrize(
     ("value", "expected"),

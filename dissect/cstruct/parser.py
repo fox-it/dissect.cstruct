@@ -56,8 +56,9 @@ class Parser(TokenCursor):
 
 
 def _join_line_continuations(string: str) -> str:
-    # Join lines ending with backslash
-    return re.sub(r"\\\r?\n", "", string)
+    # Join lines ending with backslash, and put the removed newlines after the joined line, so the lines after it keep
+    # their line number, e.g. "#define A \\\n    1\nB" becomes "#define A     1\n\nB"
+    return re.sub(r"(?m)^(?:.*\\\r?\n)+.*", lambda m: re.sub(r"\\\r?\n", "", m[0]) + "\n" * m[0].count("\n"), string)
 
 
 class CStyleParser(Parser):
