@@ -14,7 +14,15 @@ from dissect.cstruct.exception import (
     UnknownIdentifierError,
 )
 from dissect.cstruct.expression import Expression
-from dissect.cstruct.lexer import IDENTIFIER_TYPES, TokenCursor, TokenType, format_error_context, join_tokens, tokenize
+from dissect.cstruct.lexer import (
+    IDENTIFIER_TYPES,
+    PREPROCESSOR_TYPES,
+    TokenCursor,
+    TokenType,
+    format_error_context,
+    join_tokens,
+    tokenize,
+)
 from dissect.cstruct.types import BaseArray, BaseType, Enum, Field, Flag, Structure
 
 if TYPE_CHECKING:
@@ -458,7 +466,8 @@ class CStyleParser(Parser):
                 member_name = self._expect_name(TokenType.IDENTIFIER).value
 
             if self._match(TokenType.EQUALS):
-                if not (tokens := self._collect_until(TokenType.COMMA, TokenType.RBRACE)):
+                # A directive also ends the value, e.g. #endif after the last member without a comma
+                if not (tokens := self._collect_until(TokenType.COMMA, TokenType.RBRACE, *PREPROCESSOR_TYPES)):
                     raise self._error("expected an expression")
 
                 try:

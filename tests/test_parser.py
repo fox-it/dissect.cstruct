@@ -520,6 +520,24 @@ def test_conditional_in_struct(cs: cstruct) -> None:
     assert "bit2" not in cs.t_bitfield.__members__["fval"].type.__members__
 
 
+def test_conditional_in_enum(cs: cstruct) -> None:
+    """Test that a directive ends the value of an enum member without a comma, like in C."""
+    cdef = """
+    #define HAS_B
+    enum test {
+        A,
+        #ifdef HAS_B
+        B = 5
+        #else
+        B = 6
+        #endif
+    };
+    """
+    cs.load(cdef)
+
+    assert cs.test.B == 5
+
+
 def test_conditional_parsing_error(cs: cstruct) -> None:
     cdef = """
     #ifndef __HELP
