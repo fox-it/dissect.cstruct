@@ -166,13 +166,7 @@ class CStyleParser(Parser):
 
                 self._expect(TokenType.SEMICOLON)
             elif token.type in (TokenType.ENUM, TokenType.FLAG):
-                type_ = self._parse_enum_or_flag()
-
-                # If it's an anonymous enum/flag, add its members to the constants for convenience
-                if not type_.__name__:
-                    for k, v in type_.__members__.items():
-                        self.cs.add_const(k, v)
-
+                self._parse_enum_or_flag()
                 self._expect(TokenType.SEMICOLON)
             else:
                 raise self._error(f"unexpected token {token.value!r}")
@@ -494,8 +488,12 @@ class CStyleParser(Parser):
 
             if name is not None:
                 # Register the enum/flag type if it has a name
-                # Anonymous enums/flags are handled in the top level parse loop
                 self.cs.add_type(type_.__name__, type_)
+            else:
+                # Like in C, the members of an anonymous enum/flag are constants, also in a typedef or a field,
+                # e.g. RED for `typedef enum { RED } Color;`
+                for k, v in type_.__members__.items():
+                    self.cs.add_const(k, v)
         except DefinitionError as e:
             raise self._located(e, start_token) from e
 
