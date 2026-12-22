@@ -18,13 +18,14 @@ from dissect.cstruct.types.base import (
 if TYPE_CHECKING:
     from typing_extensions import Self
 
-    from dissect.cstruct.cstruct import Endianness
+    from dissect.cstruct.cstruct import AllowedEndianness, Endianness
+    from dissect.cstruct.types.base import T
 
 
 class WcharMetaType(MetaType):
     """Metaclass for wide-character and wide-character array types."""
 
-    def __call__(cls, *args, **kwargs) -> Wchar | WcharArray:
+    def __call__(cls: type[T], *args, **kwargs) -> T:
         if len(args) == 1 and not kwargs:
             # Handle a few fast path cases
             obj = args[0]
@@ -71,17 +72,29 @@ class WcharArray(str, BaseArray, metaclass=WcharMetaType):
 
     __slots__ = ()
 
-    def __new__(cls, value: str = "") -> Self:
-        if not isinstance(value, str):
-            raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}")
+    if TYPE_CHECKING:
 
-        # A surrogate pair is a single character that takes up two entries of the array
-        if not cls.__dynamic__ and (remaining := cls.__num_entries__ - (actual_size := _wchar_count(value))):
-            if remaining < 0:
-                raise ValueError(f"Expected static array size {cls.__num_entries__}, got {actual_size} instead.")
-            value += "\x00" * remaining
+        def __new__(
+            cls,
+            value: str | bytes | bytearray | memoryview | BinaryIO = ...,
+            /,
+            *,
+            endian: AllowedEndianness | None = None,
+        ) -> Self: ...
 
-        return str.__new__(cls, value)
+    else:
+
+        def __new__(cls, value: str = "") -> Self:
+            if not isinstance(value, str):
+                raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}")
+
+            # A surrogate pair is a single character that takes up two entries of the array
+            if not cls.__dynamic__ and (remaining := cls.__num_entries__ - (actual_size := _wchar_count(value))):
+                if remaining < 0:
+                    raise ValueError(f"Expected static array size {cls.__num_entries__}, got {actual_size} instead.")
+                value += "\x00" * remaining
+
+            return str.__new__(cls, value)
 
     @classmethod
     def __default__(cls) -> WcharArray:
@@ -122,15 +135,27 @@ class Wchar(str, BaseType, metaclass=WcharMetaType):
         "!": "utf-16-be",
     }
 
-    def __new__(cls, value: str = "") -> Self:
-        if not isinstance(value, str):
-            raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}")
+    if TYPE_CHECKING:
 
-        # A surrogate pair is a single character that doesn't fit in a single wchar
-        if (actual_size := _wchar_count(value)) > 1:
-            raise ValueError(f"Expected a single character, got {actual_size} instead.")
+        def __new__(
+            cls,
+            value: str | bytes | bytearray | memoryview | BinaryIO = ...,
+            /,
+            *,
+            endian: AllowedEndianness | None = None,
+        ) -> Self: ...
 
-        return str.__new__(cls, value) if value else cls.__default__()
+    else:
+
+        def __new__(cls, value: str = "") -> Self:
+            if not isinstance(value, str):
+                raise TypeError(f"Cannot create {cls.__name__} from {type(value).__name__}")
+
+            # A surrogate pair is a single character that doesn't fit in a single wchar
+            if (actual_size := _wchar_count(value)) > 1:
+                raise ValueError(f"Expected a single character, got {actual_size} instead.")
+
+            return str.__new__(cls, value) if value else cls.__default__()
 
     @classmethod
     def __default__(cls) -> Wchar:
