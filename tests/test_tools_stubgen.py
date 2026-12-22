@@ -133,10 +133,10 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
                 a: uint8
                 b: uint8
                 c: uint16
-                @overload
-                def __init__(self, /, a: uint8 | builtins.int | None = ..., b: uint8 | builtins.int | None = ..., c: uint16 | builtins.int | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(self, /, a: uint8 | __builtins__.int | None = ..., b: uint8 | __builtins__.int | None = ..., c: uint16 | __builtins__.int | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
             """,  # noqa: E501
             id="basic",
@@ -154,10 +154,10 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
                 a: Array[uint8]
                 b: CharArray
                 c: WcharArray
-                @overload
-                def __init__(self, /, a: Array[uint8] | builtins.list[Any] | None = ..., b: CharArray | builtins.bytes | None = ..., c: WcharArray | builtins.str | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(self, /, a: Array[uint8] | __builtins__.list[__typing__.Any] | None = ..., b: CharArray | __builtins__.bytes | None = ..., c: WcharArray | __builtins__.str | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
             """,  # noqa: E501
             id="array",
@@ -173,10 +173,10 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
             class Test(Structure):
                 a: Pointer[uint8]
                 b: Array[Pointer[uint8]]
-                @overload
-                def __init__(self, /, a: Pointer[uint8] | builtins.int | None = ..., b: Array[Pointer[uint8]] | builtins.list[Any] | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(self, /, a: Pointer[uint8] | __builtins__.int | None = ..., b: Array[Pointer[uint8]] | __builtins__.list[__typing__.Any] | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
             """,  # noqa: E501
             id="pointer",
@@ -194,10 +194,10 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
                 a: uint16
                 b: uint8
                 c: uint16
-                @overload
-                def __init__(self, /, a: uint16 | builtins.int | None = ..., b: uint8 | builtins.int | None = ..., c: uint16 | builtins.int | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(self, /, a: uint16 | __builtins__.int | None = ..., b: uint8 | __builtins__.int | None = ..., c: uint16 | __builtins__.int | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
             """,  # noqa: E501
             id="bitfield",
@@ -218,15 +218,15 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
                 class __anonymous_0__(Union):
                     a: uint8
                     b: uint8
-                    @overload
-                    def __init__(self, /, a: uint8 | builtins.int | None = ..., b: uint8 | builtins.int | None = ...): ...
-                    @overload
-                    def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                    @__typing__.overload
+                    def __init__(self, /, a: uint8 | __builtins__.int | None = ..., b: uint8 | __builtins__.int | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
-                @overload
+                @__typing__.overload
                 def __init__(self, /, __anonymous_0__: __anonymous_0__ | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
             """,  # noqa: E501
             id="anonymous-nested",
@@ -246,12 +246,12 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
             class Test(Structure):
                 a: uint8
                 q: uint8
-                @overload
-                def __init__(self, /, a: uint8 | builtins.int | None = ..., A: A | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(self, /, a: uint8 | __builtins__.int | None = ..., A: A | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
-            """,
+            """,  # noqa: E501
             id="anonymous-nested-defined",
         ),
         pytest.param(
@@ -263,12 +263,12 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
             """
             class Test(Structure):
                 pad: VoidArray
-                @overload
-                def __init__(self, /, pad: VoidArray | builtins.list[Any] | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(self, /, pad: VoidArray | __builtins__.list[__typing__.Any] | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
-            """,
+            """,  # noqa: E501
             id="void-array",
         ),
         pytest.param(
@@ -285,16 +285,16 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
                 class __anonymous_0__(Union):
                     a: uint8
                     b: uint8
-                    @overload
-                    def __init__(self, /, a: uint8 | builtins.int | None = ..., b: uint8 | builtins.int | None = ...): ...
-                    @overload
-                    def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                    @__typing__.overload
+                    def __init__(self, /, a: uint8 | __builtins__.int | None = ..., b: uint8 | __builtins__.int | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
                 x: __anonymous_0__
-                @overload
+                @__typing__.overload
                 def __init__(self, /, x: __anonymous_0__ | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
             """,  # noqa: E501
             id="named-nested",
@@ -313,16 +313,16 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
                 class __anonymous_0__(Structure):
                     a: uint8
                     b: uint8
-                    @overload
-                    def __init__(self, /, a: uint8 | builtins.int | None = ..., b: uint8 | builtins.int | None = ...): ...
-                    @overload
-                    def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                    @__typing__.overload
+                    def __init__(self, /, a: uint8 | __builtins__.int | None = ..., b: uint8 | __builtins__.int | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
                 x: Array[__anonymous_0__]
-                @overload
-                def __init__(self, /, x: Array[__anonymous_0__] | builtins.list[Any] | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(self, /, x: Array[__anonymous_0__] | __builtins__.list[__typing__.Any] | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
             """,  # noqa: E501
             id="named-nested-array",
@@ -338,10 +338,10 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
             class Test(Structure):
                 self: uint8
                 _self: uint8
-                @overload
-                def __init__(__self, /, self: uint8 | builtins.int | None = ..., _self: uint8 | builtins.int | None = ...): ...
-                @overload
-                def __init__(__self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(__self, /, self: uint8 | __builtins__.int | None = ..., _self: uint8 | __builtins__.int | None = ...): ...
+                @__typing__.overload
+                def __init__(__self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
             """,  # noqa: E501
             id="field-named-self",
@@ -351,16 +351,20 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
             struct Test {
                 uint32 bytes;
                 uint8 list[2];
+                uint8 builtins;
+                uint8 overload;
             };
             """,
             """
             class Test(Structure):
                 bytes: uint32
                 list: Array[uint8]
-                @overload
-                def __init__(self, /, bytes: uint32 | builtins.int | None = ..., list: Array[uint8] | builtins.list[Any] | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                builtins: uint8
+                overload: uint8
+                @__typing__.overload
+                def __init__(self, /, bytes: uint32 | __builtins__.int | None = ..., list: Array[uint8] | __builtins__.list[__typing__.Any] | None = ..., builtins: uint8 | __builtins__.int | None = ..., overload: uint8 | __builtins__.int | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
             """,  # noqa: E501
             id="field-named-builtin",
@@ -380,10 +384,10 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
                 # None: uint8
                 # class: uint8
                 b: uint8
-                @overload
-                def __init__(self, /, type: uint8 | builtins.int | None = ..., *, b: uint8 | builtins.int | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(self, /, type: uint8 | __builtins__.int | None = ..., *, b: uint8 | __builtins__.int | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
             """,  # noqa: E501
             id="field-invalid-name",
@@ -399,12 +403,12 @@ def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:
             class Test(Structure):
                 a: uint8
                 # __debug__: uint8
-                @overload
-                def __init__(self, /, a: uint8 | builtins.int | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(self, /, a: uint8 | __builtins__.int | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
-            """,
+            """,  # noqa: E501
             id="field-invalid-name-last",
         ),
     ],
@@ -437,19 +441,19 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             """,
             """
             class cstruct(cstruct):
-                TEST: Literal[1] = ...
+                TEST: __typing__.Literal[1] = ...
                 class TestEnum(Enum):
                     A = ...
                     B = ...
 
                 class TestStruct(Structure):
                     a: cstruct.uint8
-                    @overload
-                    def __init__(self, /, a: cstruct.uint8 | builtins.int | None = ...): ...
-                    @overload
-                    def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                    @__typing__.overload
+                    def __init__(self, /, a: cstruct.uint8 | __builtins__.int | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
-            """,
+            """,  # noqa: E501
             id="cstruct-stub",
         ),
         pytest.param(
@@ -462,13 +466,13 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             class cstruct(cstruct):
                 class Test(Structure):
                     a: cstruct.uint8
-                    @overload
-                    def __init__(self, /, a: cstruct.uint8 | builtins.int | None = ...): ...
-                    @overload
-                    def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                    @__typing__.overload
+                    def __init__(self, /, a: cstruct.uint8 | __builtins__.int | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
-                _test: TypeAlias = Test
-            """,
+                _test: __typing__.TypeAlias = Test
+            """,  # noqa: E501
             id="alias-stub",
         ),
         pytest.param(
@@ -485,17 +489,17 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             """,
             """
             class cstruct(cstruct):
-                __fs16: TypeAlias = cstruct.uint16
-                __fs32: TypeAlias = cstruct.uint32
-                __fs64: TypeAlias = cstruct.uint64
+                __fs16: __typing__.TypeAlias = cstruct.uint16
+                __fs32: __typing__.TypeAlias = cstruct.uint32
+                __fs64: __typing__.TypeAlias = cstruct.uint64
                 class Test(Structure):
                     a: cstruct.uint16
                     b: cstruct.uint32
                     c: cstruct.uint64
-                    @overload
-                    def __init__(self, /, a: cstruct.uint16 | builtins.int | None = ..., b: cstruct.uint32 | builtins.int | None = ..., c: cstruct.uint64 | builtins.int | None = ...): ...
-                    @overload
-                    def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                    @__typing__.overload
+                    def __init__(self, /, a: cstruct.uint16 | __builtins__.int | None = ..., b: cstruct.uint32 | __builtins__.int | None = ..., c: cstruct.uint64 | __builtins__.int | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
             """,  # noqa: E501
             id="typedef-stub",
@@ -509,10 +513,10 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             """,
             """
             class cstruct(cstruct):
-                INT: Literal[1] = ...
-                FLOAT: builtins.float = ...
-                STRING: Literal['hello'] = ...
-                BYTES: Literal[b'c'] = ...
+                INT: __typing__.Literal[1] = ...
+                FLOAT: __builtins__.float = ...
+                STRING: __typing__.Literal['hello'] = ...
+                BYTES: __typing__.Literal[b'c'] = ...
             """,
             id="define-literals",
         ),
@@ -525,8 +529,8 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             """,
             """
             class cstruct(cstruct):
-                A: builtins.int = ...
-                B: builtins.int = ...
+                A: __builtins__.int = ...
+                B: __builtins__.int = ...
             """,
             id="anonymous-enum",
         ),
@@ -542,15 +546,15 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             class cstruct(cstruct):
                 class _Test(Structure):
                     a: cstruct.uint8
-                    @overload
-                    def __init__(self, /, a: cstruct.uint8 | builtins.int | None = ...): ...
-                    @overload
-                    def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                    @__typing__.overload
+                    def __init__(self, /, a: cstruct.uint8 | __builtins__.int | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
-                Test: TypeAlias = _Test
-                pTest: TypeAlias = Pointer[cstruct._Test]
-                pTest2: TypeAlias = Pointer[cstruct._Test]
-            """,
+                Test: __typing__.TypeAlias = _Test
+                pTest: __typing__.TypeAlias = Pointer[cstruct._Test]
+                pTest2: __typing__.TypeAlias = Pointer[cstruct._Test]
+            """,  # noqa: E501
             id="pointer-alias",
         ),
         pytest.param(
@@ -561,9 +565,9 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             """,
             """
             class cstruct(cstruct):
-                Name: TypeAlias = CharArray
-                Data: TypeAlias = Array[cstruct.uint8]
-                Copy: TypeAlias = Array[cstruct.uint8]
+                Name: __typing__.TypeAlias = CharArray
+                Data: __typing__.TypeAlias = Array[cstruct.uint8]
+                Copy: __typing__.TypeAlias = Array[cstruct.uint8]
             """,
             id="array-alias",
         ),
@@ -573,7 +577,7 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             """,
             """
             class cstruct(cstruct):
-                # None: Literal[1] = ...
+                # None: __typing__.Literal[1] = ...
                 ...
             """,
             id="define-invalid-name",
@@ -592,18 +596,18 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             class cstruct(cstruct):
                 # class None(Structure):
                 #     a: cstruct.uint8
-                #     @overload
-                #     def __init__(self, /, a: cstruct.uint8 | builtins.int | None = ...): ...
-                #     @overload
-                #     def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                #     @__typing__.overload
+                #     def __init__(self, /, a: cstruct.uint8 | __builtins__.int | None = ...): ...
+                #     @__typing__.overload
+                #     def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
-                Test: TypeAlias = Structure
+                Test: __typing__.TypeAlias = Structure
                 class Ref(Structure):
                     x: Structure
-                    @overload
+                    @__typing__.overload
                     def __init__(self, /, x: Structure | None = ...): ...
-                    @overload
-                    def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
             """,  # noqa: E501
             id="type-invalid-name",
@@ -622,19 +626,19 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             class cstruct(cstruct):
                 class A(Structure):
                     a: cstruct.uint8
-                    @overload
-                    def __init__(self, /, a: cstruct.uint8 | builtins.int | None = ...): ...
-                    @overload
-                    def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                    @__typing__.overload
+                    def __init__(self, /, a: cstruct.uint8 | __builtins__.int | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
                 class Test(Structure):
                     x: cstruct.A
-                    @overload
+                    @__typing__.overload
                     def __init__(self, /, x: cstruct.A | None = ...): ...
-                    @overload
-                    def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
-            """,
+            """,  # noqa: E501
             id="reference other struct",
         ),
         pytest.param(
@@ -651,19 +655,19 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             class cstruct(cstruct):
                 class A(Structure):
                     a: cstruct.uint8
-                    @overload
-                    def __init__(self, /, a: cstruct.uint8 | builtins.int | None = ...): ...
-                    @overload
-                    def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                    @__typing__.overload
+                    def __init__(self, /, a: cstruct.uint8 | __builtins__.int | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
                 class Test(Structure):
                     x: Array[cstruct.A]
-                    @overload
-                    def __init__(self, /, x: Array[cstruct.A] | builtins.list[Any] | None = ...): ...
-                    @overload
-                    def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                    @__typing__.overload
+                    def __init__(self, /, x: Array[cstruct.A] | __builtins__.list[__typing__.Any] | None = ...): ...
+                    @__typing__.overload
+                    def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
-            """,
+            """,  # noqa: E501
             id="reference other struct array",
         ),
     ],
@@ -705,8 +709,8 @@ def test_generate_file_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
 
     expected = """
         # Generated by cstruct-stubgen
-        import builtins
-        from typing import Any, BinaryIO, Literal, TypeAlias, overload
+        import builtins as __builtins__
+        import typing as __typing__
 
         import dissect.cstruct as __cs__
 
@@ -714,13 +718,13 @@ def test_generate_file_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
             class Test(__cs__.Structure):
                 a: _c_structure.uint32
                 b: _c_structure.uint32
-                @overload
-                def __init__(self, /, a: _c_structure.uint32 | builtins.int | None = ..., b: _c_structure.uint32 | builtins.int | None = ...): ...
-                @overload
-                def __init__(self, fh: builtins.bytes | builtins.memoryview | builtins.bytearray | BinaryIO, /): ...
+                @__typing__.overload
+                def __init__(self, /, a: _c_structure.uint32 | __builtins__.int | None = ..., b: _c_structure.uint32 | __builtins__.int | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtins__.bytes | __builtins__.memoryview | __builtins__.bytearray | __typing__.BinaryIO, /): ...
 
         # Technically `c_structure` is an instance of `_c_structure`, but then we can't use it in type hints
-        c_structure: TypeAlias = _c_structure
+        c_structure: __typing__.TypeAlias = _c_structure
     """  # noqa: E501
 
     assert stubgen.generate_file_stub(test_file, tmp_path) == textwrap.dedent(expected).lstrip()
