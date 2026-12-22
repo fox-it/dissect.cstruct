@@ -129,7 +129,8 @@ _RE_IDENTIFIER = re.compile(r"[^\W\d][\w.]*")
 _RE_WHITESPACE = re.compile(r"[ \t\r\n]+")
 _RE_DEFINE_LITERAL = re.compile(r"""(["'])(?:\\.|(?!\1)[^\\\n])*\1""")
 
-IDENTIFIER_TYPES = set(_C_KEYWORDS.values()) | {TokenType.IDENTIFIER}
+# A tuple, so that an error lists them in the same order every time
+IDENTIFIER_TYPES = (TokenType.IDENTIFIER, *_C_KEYWORDS.values())
 
 
 def tokenize(data: str) -> list[Token]:

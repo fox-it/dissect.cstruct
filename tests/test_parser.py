@@ -88,8 +88,16 @@ def test_struct_variables(cs: cstruct) -> None:
         ("struct a { uint8 x; } b c;", "line 1: expected ;, got c"),
         ("struct a { uint8 x; } 1;", "line 1: expected ;, got 1"),
         ("struct a { uint8 x; } , b;", "line 1: expected ;, got ,"),
-        ("struct a { uint8 x; } b,;", "line 1: expected one of .*, got ;"),
-        ("struct a { uint8 x; } *;", "line 1: expected one of .*, got ;"),
+        (
+            "struct a { uint8 x; } b,;",
+            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or FLAG or TYPEDEF, "
+            "got ;",
+        ),
+        (
+            "struct a { uint8 x; } *;",
+            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or FLAG or TYPEDEF, "
+            "got ;",
+        ),
         ("struct a { uint8 x; } b[2;", "line 1: expected ], got end of input"),
         ("struct a { uint8 x; } b : 4;", "line 1: variables cannot have bitfields"),
     ],
