@@ -303,7 +303,7 @@ class CStyleParser(Parser):
             type_, name, bits = self._parse_field_name(base_type)
             if bits is not None:
                 raise self._error("typedefs cannot have bitfields")
-            if "__min_alignment__" in self._parse_attributes():
+            if "__alignment__" in self._parse_attributes():
                 # In C, this aligns the type but doesn't change its size
                 raise self._error("the name of a typedef cannot be aligned", token=start_token)
 
@@ -427,7 +427,7 @@ class CStyleParser(Parser):
                     alignment = self._evaluate(tokens) if tokens else 16
                     if alignment <= 0 or alignment & (alignment - 1):
                         raise self._error(f"alignment {alignment} is not a power of two", token=token)
-                    attrs["__min_alignment__"] = alignment
+                    attrs["__alignment__"] = alignment
 
                 self._match(TokenType.COMMA)
 

@@ -390,6 +390,7 @@ class _Declarative:
     """Turns an annotated subclass of :class:`Struct` or :class:`Union` into a cstruct structure."""
 
     __align__ = False
+    __alignment__ = None
     __anonymous__ = False
 
     def __init_subclass__(cls, *, cs: cstruct | None = None, align: bool | None = None, **kwargs):
