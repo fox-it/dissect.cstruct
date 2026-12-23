@@ -754,6 +754,39 @@ def test_structure_field_discard(cs: cstruct, compiled: bool) -> None:
     assert fh.tell() == 10
 
 
+def test_structure_field_discard_write(cs: cstruct, compiled: bool) -> None:
+    """Test that discarded fields of all kinds are written as null bytes, and the last one with its value."""
+    cdef = """
+    enum Color : uint8 { RED = 1 };
+    struct inner { uint8 x; uint8 y; };
+    struct dynamic { uint8 n; char data[n]; };
+
+    struct test {
+        uint8   _;
+        uint8   a;
+        uint16  _ : 4;
+        uint16  b : 12;
+        char    _[2];
+        wchar   _;
+        Color   _;
+        inner   _;
+        inner   _[2];
+        uint24  _;
+        dynamic c;
+        inner   _[1][1];
+        uint32  _;
+        uint8   d;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    obj = cs.test(b"\xff\x01\x2f\x00" + b"\xff" * 14 + b"\x01a" + b"\xff" * 2 + b"\x02\x03\x04\x05\x06")
+    assert (obj.a, obj.b, obj.c.data, obj._, obj.d) == (1, 2, b"a", 0x05040302, 6)
+    assert bytes(obj) == b"\x00\x01\x20" + b"\x00" * 15 + b"\x01a" + b"\x00" * 2 + b"\x02\x03\x04\x05\x06"
+
+
 def test_structure_field_duplicate(cs: cstruct) -> None:
     cdef = """
     struct test {
@@ -1954,15 +1987,15 @@ def test_structure_write_field_names(cs: cstruct, compiled: bool) -> None:
 
     assert verify_compiled(cs.test, compiled)
 
-    # Duplicate fields use the same attribute
+    # Only the value of the last of the duplicate fields is kept
     obj = cs.test(b"\x01\x02\x03\x04\x05\x06")
     assert (obj.self, obj.cls) == (5, 6)
-    assert bytes(obj) == b"\x01\x02\x04\x04\x05\x06"
+    assert bytes(obj) == b"\x01\x02\x00\x04\x05\x06"
 
     class Subclass(cs.test):
         pass
 
-    assert bytes(Subclass(b"\x01\x02\x03\x04\x05\x06")) == b"\x01\x02\x04\x04\x05\x06"
+    assert bytes(Subclass(b"\x01\x02\x03\x04\x05\x06")) == b"\x01\x02\x00\x04\x05\x06"
 
     assert bytes(cs.test(self=5, cls=6)) == b"\x00\x00\x00\x00\x05\x06"
 

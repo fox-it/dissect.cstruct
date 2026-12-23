@@ -967,7 +967,7 @@ class _WriteSourceGenerator(_SourceGenerator):
         # Fields of an anonymous structure are part of this structure
         name = f".{field.name}" if field.name else ""
         lines = [
-            f"_value = {_get_attribute('data', field._name)}",
+            f"_value = {None if field.discarded else _get_attribute('data', field._name)}",
             f"if _value is None: _value = {type_}.__default__()",
             "try:",
             f"    {type_}._write(stream, _value, endian=endian)",
@@ -987,7 +987,8 @@ class _WriteSourceGenerator(_SourceGenerator):
         big = []
         for field in fields:
             # Enum members and plain integers are shifted the same way
-            value = self._load_value(field.bits_type, _get_attribute("data", field._name), pack)
+            value = "None" if field.discarded else _get_attribute("data", field._name)
+            value = self._load_value(field.bits_type, value, pack)
 
             # The bits of each field are signed by its own type, e.g. int8 f1 : 4, uint8 f2 : 4;
             if field.bits_type.__signed__:
@@ -1056,6 +1057,10 @@ class _WriteSourceGenerator(_SourceGenerator):
                 pack.add(count, "x")
                 continue
 
+            if field.discarded:
+                pack.add(field.type.__size__, "x")
+                continue
+
             value = _get_attribute(var, field._name)
 
             if char in ("S", "U"):
@@ -1080,7 +1085,10 @@ class _WriteSourceGenerator(_SourceGenerator):
             if issubclass(field.type, Structure):
                 self._witness(field.type)
 
-        self._pack_fields([type_.__write_field__], var, pack, proxied=True)
+        field = type_.__write_field__
+        self._pack_fields([field], var, pack, proxied=True)
+        # A larger field with a repeated name isn't written, e.g. the first one of union { uint32 _; uint8 _; }
+        pack.add(type_.__size__ - field.type.__size__, "x")
 
     def _pack_field(self, field: Field, value: str, count: int, char: str, pack: _Pack) -> None:
         """Generate the code for checking and packing a field."""

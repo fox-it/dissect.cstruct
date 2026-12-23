@@ -1021,6 +1021,15 @@ def test_union_update_anonymous_field(cs: cstruct, compiled: bool) -> None:
     assert bytes(obj) == b"\x03\x00\x02\x00"
 
 
+def test_union_field_discard_write(cs: cstruct, compiled: bool) -> None:
+    """Test that a union isn't written by a discarded field, because the union only keeps the value of the last one."""
+    cs.load("union test { uint32 _; uint16 a; uint8 _; };", compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    assert bytes(cs.test(b"\x01\x02\x03\x04")) == b"\x01\x02\x00\x00"
+
+
 def test_union_in_union(cs: cstruct, compiled: bool) -> None:
     """Test that a union nested in a union can be created, read and updated."""
     cdef = """

@@ -61,6 +61,9 @@ class Field:
         # The offset of the first bit of a bit field within its storage unit
         # A bit field with a bit offset of 0 starts a new storage unit
         self.bit_offset = 0
+        # Whether a later field has the same name, e.g. the first one of uint8 _; uint8 _;. The structure only keeps the
+        # value of the last one, so this field is written as null bytes.
+        self.discarded = False
         self.alignment = type_.__alignment__ or 1
 
     @cached_property
@@ -178,6 +181,8 @@ class StructureMetaType(MetaType):
             else:
                 lookup[field._name] = field
 
+            if previous := raw_lookup.get(field._name):
+                previous.discarded = True
             raw_lookup[field._name] = field
 
         field_names = lookup.keys()
@@ -188,7 +193,7 @@ class StructureMetaType(MetaType):
 
         generated = {"__bool__": _generate__bool__(field_names), "__hash__": _generate__hash__(field_names)}
         if issubclass(cls, UnionMetaType) or isinstance(cls, UnionMetaType):
-            classdict["__write_field__"] = _write_field(fields)
+            classdict["__write_field__"] = _write_field(raw_lookup.values())
             generated["__init__"] = _generate_union__init__(raw_lookup.values())
             # Not a great way to do this but it works for now
             generated["__eq__"] = Union.__eq__
@@ -384,7 +389,7 @@ class StructureMetaType(MetaType):
                 stream.write(b"\x00" * align_pad)
                 offset += align_pad
 
-            value = getattr(data, field._name)
+            value = None if field.discarded else getattr(data, field._name)
             if value is None:
                 value = field_type.__default__()
 
