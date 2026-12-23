@@ -97,7 +97,6 @@ class StructureMetaType(MetaType):
     # Internal
     __align__: bool
     __packed__ = False  # Whether the fields are not aligned, even if __align__ is set
-    __min_alignment__ = 0
     __anonymous__: bool
     __updating__ = False
     __compiled__ = False
@@ -1007,8 +1006,8 @@ def _render_body(type_: StructureMetaType | EnumMetaType, known: set[MetaType] |
         lines.extend(f"    {line}" for line in f"{declaration};".split("\n"))
 
     attributes = ["packed"] if type_.__packed__ else []
-    if type_.__min_alignment__:
-        attributes.append(f"aligned({type_.__min_alignment__})")
+    if type_.__alignment__ > max((field.alignment for field in type_.__fields__), default=0):
+        attributes.append(f"aligned({type_.__alignment__})")
 
     lines.append(f"}} __attribute__(({', '.join(attributes)}))" if attributes else "}")
     return lines

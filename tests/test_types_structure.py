@@ -2011,8 +2011,8 @@ def test_structure_write_dynamic_duplicate_field(cs: cstruct, compiled: bool) ->
 @pytest.mark.parametrize(
     ("packed", "aligned", "expected"),
     [
-        (False, 0, ""),
-        (True, 0, " __attribute__((packed))"),
+        (False, 1, ""),
+        (True, 1, " __attribute__((packed))"),
         (False, 16, " __attribute__((aligned(16)))"),
         (True, 4, " __attribute__((packed, aligned(4)))"),
     ],
@@ -2021,7 +2021,7 @@ def test_cdef_attributes(cs: cstruct, packed: bool, aligned: int, expected: str)
     """Test that the attributes of a structure are rendered, because its layout is different otherwise."""
     cs.load("struct test { uint8 a; };")
     cs.test.__packed__ = packed
-    cs.test.__min_alignment__ = aligned
+    cs.test.__alignment__ = aligned
 
     assert cs.test.cdef() == f"struct test {{\n    uint8 a;\n}}{expected};"
 
