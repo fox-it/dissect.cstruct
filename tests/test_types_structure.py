@@ -561,20 +561,20 @@ def test_structure_definition_expressions(cs: cstruct, compiled: bool) -> None:
 @pytest.mark.parametrize(
     "definition",
     [
-        "#define size 3",
-        "enum { size = 3 };",
-        "typedef uint8 size;",
-        "struct size { uint8 a; };",
+        "#define count 3",
+        "enum { count = 3 };",
+        "typedef uint8 count;",
+        "struct count { uint8 a; };",
     ],
 )
 def test_structure_definition_field_precedence(cs: cstruct, compiled: bool, definition: str) -> None:
     """Test that an array size uses the field before it, and not a constant or type with the same name."""
     cdef = """
     struct test {
-        uint8   size;
+        uint8   count;
         uint8   n;
-        char    a[size];
-        char    b[size * n];
+        char    a[count];
+        char    b[count * n];
     };
     """
     cs.load(definition)
@@ -590,10 +590,10 @@ def test_structure_definition_field_precedence(cs: cstruct, compiled: bool, defi
 def test_structure_definition_constant_before_field(cs: cstruct, compiled: bool) -> None:
     """Test that an array size uses a constant if the field with the same name comes after the array."""
     cdef = """
-    #define size 3
+    #define count 3
     struct test {
-        char    a[size];
-        uint8   size;
+        char    a[count];
+        uint8   count;
     };
     """
     cs.load(cdef, compiled=compiled)
@@ -602,7 +602,7 @@ def test_structure_definition_constant_before_field(cs: cstruct, compiled: bool)
 
     obj = cs.test(b"abc\x01")
     assert obj.a == b"abc"
-    assert obj.size == 1
+    assert obj.count == 1
 
 
 def test_structure_definition_sizes(cs: cstruct, compiled: bool) -> None:
