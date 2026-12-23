@@ -170,6 +170,7 @@ class CStyleParser(Parser):
                     _, _, bits = self._parse_field_name(type_)
                     if bits is not None:
                         raise self._error("variables cannot have bitfields")
+                    self._skip_attributes()
 
                     has_variable = self._match(TokenType.COMMA)
 
@@ -318,6 +319,7 @@ class CStyleParser(Parser):
             except DefinitionError as e:
                 raise self._located(e, start_token) from e
 
+            self._skip_attributes()
             if not self._match(TokenType.COMMA):
                 break
 
@@ -366,6 +368,7 @@ class CStyleParser(Parser):
             self._expect(TokenType.LBRACE)
             fields = self._parse_field_list()
             self._expect(TokenType.RBRACE)
+            self._skip_attributes()
 
             # The fields are checked when the type is built from all of them, e.g. for a duplicate name
             try:
@@ -390,6 +393,14 @@ class CStyleParser(Parser):
 
         self._flags.clear()
         return type
+
+    def _skip_attributes(self) -> None:
+        """Skip the attributes after a structure or its names, e.g. ``__attribute__((packed))``, without applying them."""
+        while self._current().value == "__attribute__":
+            self._take()
+            self._expect(TokenType.LPAREN)
+            self._collect_until(TokenType.RPAREN)
+            self._expect(TokenType.RPAREN)
 
     def _at_enum_or_flag(self) -> bool:
         """Return whether the current token starts an enum or flag definition."""

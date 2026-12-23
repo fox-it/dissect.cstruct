@@ -128,6 +128,32 @@ def test_struct_invalid_not_registered(cs: cstruct, cdef: str, name: str) -> Non
     assert cs.resolve(name).__size__ == 1
 
 
+def test_struct_attributes(cs: cstruct) -> None:
+    """Test that GNU C attributes after a structure and its names are skipped."""
+    cdef = """
+    struct a {
+        uint8   x;
+        struct {
+            uint32  z;
+        } __attribute__((packed)) y;
+    } __attribute__((packed)) __attribute__ ((__aligned__(4), unused)) var __attribute__((unused)), *ptr;
+
+    typedef struct {
+        uint8   x;
+    } __attribute__((packed)) b, c __attribute__((packed));
+    """
+    cs.load(cdef)
+
+    assert list(cs.a.__members__) == ["x", "y"]
+    assert cs.a.__size__ == 5
+    assert cs.b is cs.c
+    assert "__attribute__" not in cs.types
+
+    # An attribute of a field can change the layout, so it isn't skipped
+    with pytest.raises(ResolveError, match="line 1: Unknown type uint8 x"):
+        cs.load("struct d { uint8 x __attribute__((aligned(4))); };")
+
+
 def test_nested_structs(cs: cstruct, compiled: bool) -> None:
     """Test parsing of nested structs, including anonymous ones."""
     cdef = """
