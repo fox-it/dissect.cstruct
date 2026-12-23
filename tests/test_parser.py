@@ -5,10 +5,10 @@ import textwrap
 import pytest
 
 from dissect.cstruct import cstruct
-from dissect.cstruct.exception import ParserError, ResolveError
+from dissect.cstruct.exception import DefinitionError, LexerError, ParserError, ResolveError
 from dissect.cstruct.lexer import tokenize
 from dissect.cstruct.parser import CStyleParser
-from dissect.cstruct.types import BaseArray, Pointer, Structure
+from dissect.cstruct.types import BaseArray, Flag, Pointer, Structure
 from tests.util import verify_compiled
 
 
@@ -76,7 +76,7 @@ def test_struct_variables(cs: cstruct) -> None:
         ("struct a { uint8 x; }\nstruct b { uint8 x; };", "line 2: expected ;, got struct"),
         ("struct a { uint8 x; }\nunion b { uint8 x; };", "line 2: expected ;, got union"),
         ("struct a { uint8 x; }\nenum b : uint8 { C };", "line 2: expected ;, got enum"),
-        ("struct a { uint8 x; }\nflag b : uint8 { C };", "line 2: expected ;, got flag"),
+        ("struct a { uint8 x; }\nflag b : uint8 { C };", "line 2: expected ;, got b"),
         ("struct a { uint8 x; }\ntypedef uint8 b;", "line 2: expected ;, got typedef"),
         ("struct a { uint8 x; }\n#define B 1", "line 2: expected ;, got define"),
         ("struct a { uint8 x; }\n#[nocompile]\nstruct b { uint8 x; };", "line 2: expected ;, got nocompile"),
@@ -106,6 +106,72 @@ def test_struct_invalid_variables(cs: cstruct, cdef: str, match: str) -> None:
     """Test that nothing other than variable declarations and a semicolon can follow a struct or union definition."""
     with pytest.raises(ParserError, match=match):
         cs.load(cdef)
+
+
+@pytest.mark.parametrize(
+    "cdef",
+    [
+        "struct {name} {{ uint8 a; nope b; }};",
+        "struct {name} {{ uint8 a; uint8 a; }};",
+        "struct {name} {{ uint8 a;",
+    ],
+)
+@pytest.mark.parametrize("name", ["test", "types"])
+def test_struct_invalid_not_registered(cs: cstruct, cdef: str, name: str) -> None:
+    """Test that an invalid structure isn't registered, also if its name is an attribute of a cstruct instance."""
+    with pytest.raises(DefinitionError):
+        cs.load(cdef.format(name=name))
+
+    assert name not in cs.types
+    assert not hasattr(cs, "test")
+
+    # The name can be used for another structure
+    cs.load(f"struct {name} {{ uint8 a; }};")
+    assert cs.resolve(name).__size__ == 1
+
+
+@pytest.mark.parametrize(
+    ("type_", "expected"),
+    [
+        ("short int", "int16"),
+        ("signed short int", "int16"),
+        ("unsigned short int", "uint16"),
+        ("long int", "int32"),
+        ("signed long int", "int32"),
+        ("unsigned long int", "uint32"),
+        ("long long int", "int64"),
+        ("signed long long int", "int64"),
+        ("unsigned long long int", "uint64"),
+    ],
+)
+def test_integer_type_names(cs: cstruct, type_: str, expected: str) -> None:
+    """Test that the names of C integer types can end with ``int``."""
+    cs.load(f"struct test {{ {type_} a; {type_} *b; }};")
+
+    assert cs.test.__members__["a"].type is cs.types[expected]
+    assert cs.test.__members__["b"].type.__type__ is cs.types[expected]
+
+
+def test_struct_attributes(cs: cstruct) -> None:
+    """Test that GNU C attributes are allowed after a structure and its names."""
+    cdef = """
+    struct a {
+        uint8   x;
+        struct {
+            uint32  z;
+        } __attribute__((packed)) y;
+    } __attribute__((packed)) __attribute__ ((__aligned__(4), unused)) var __attribute__((unused)), *ptr;
+
+    typedef struct {
+        uint8   x;
+    } __attribute__((packed)) b, c __attribute__((packed));
+    """
+    cs.load(cdef)
+
+    assert list(cs.a.__members__) == ["x", "y"]
+    assert cs.a.__size__ == 5
+    assert cs.b is cs.c
+    assert "__attribute__" not in cs.types
 
 
 def test_nested_structs(cs: cstruct, compiled: bool) -> None:
@@ -313,7 +379,11 @@ def test_enum_flag_digit_member_name(cs: cstruct) -> None:
         32BIT = 1,
         64BIT = 2,
         2LAYER = 3,
-        01BIT = 4
+        01BIT = 4,
+        010 = 5,
+        1UL = 6,
+        0BIT = 7,
+        08 = 8
     };
 
     flag test_flag : uint8 {
@@ -325,9 +395,8 @@ def test_enum_flag_digit_member_name(cs: cstruct) -> None:
 
     assert cs.test_enum["32BIT"] == 1
     assert cs.test_enum["64BIT"] == 2
-    # Not a number with an L suffix or an octal number
-    assert cs.test_enum["2LAYER"] == 3
-    assert cs.test_enum["01BIT"] == 4
+    # The names are kept as they are written, also if they look like a number with a suffix or an octal or binary number
+    assert list(cs.test_enum.__members__) == ["32BIT", "64BIT", "2LAYER", "01BIT", "010", "1UL", "0BIT", "08"]
     assert cs.test_flag["32BIT"] == 1
     assert cs.test_flag["64BIT"] == 2
 
@@ -427,6 +496,78 @@ def test_define_flag_value(cs: cstruct) -> None:
     assert cs.consts["FLAG_VAL3"] == 3
 
 
+def test_flag_name(cs: cstruct) -> None:
+    """Test that ``flag`` is only a keyword at the start of a type, and can be a name everywhere else."""
+    cdef = """
+    #define flag 1
+    #ifdef flag
+    struct flag {
+        unsigned int flag;
+        char data[flag - 1];
+    };
+    #endif
+    #undef flag
+
+    typedef struct flag flag_t;
+
+    enum names { flag, other };
+    flag perms : uint8 { READ };
+
+    struct test {
+        struct flag a;
+        flag perms flag;
+        flag : uint8 { X } b;
+        char c[sizeof(struct flag *)];
+    } flag;
+    """
+    cs.load(cdef)
+
+    assert cs.flag.__members__["flag"].type is cs.uint32
+    assert cs.flag(b"\x03\x00\x00\x00ab").data == b"ab"
+    assert cs.flag_t is cs.flag
+    assert cs.names.flag == 0
+    assert cs.test.__members__["a"].type is cs.flag
+    assert cs.test.__members__["flag"].type is cs.perms
+    assert issubclass(cs.test.__members__["b"].type, Flag)
+    assert cs.test.__members__["c"].type.__size__ == 8
+
+
+def test_flag_type_name(cs: cstruct) -> None:
+    """Test that a type can be named ``flag``, like in f2c.h, next to flags that are defined with the keyword."""
+    cdef = """
+    typedef uint16 flag;
+    typedef flag flag_t;
+    flag perms : uint8 { READ };
+
+    struct test {
+        flag a;
+        flag b[sizeof(flag)];
+        flag c : 4;
+        flag *d;
+        flag e, f;
+        flag perms g;
+        flag perms *h;
+    };
+    """
+    cs.load(cdef)
+
+    assert cs.flag_t is cs.uint16
+    assert [field.type.__name__ for field in cs.test.__fields__] == [
+        "uint16",
+        "uint16[2]",
+        "uint16",
+        "uint16*",
+        "uint16",
+        "uint16",
+        "perms",
+        "perms*",
+    ]
+    assert cs.test.__members__["c"].bits == 4
+
+    with pytest.raises(ResolveError, match="line 1: Unknown type flag"):
+        CStyleParser(cs.__class__()).parse("struct test { flag a; };")
+
+
 def test_undef(cs: cstruct) -> None:
     cdef = """
     #define MY_CONST 42
@@ -438,6 +579,14 @@ def test_undef(cs: cstruct) -> None:
 
     with pytest.raises(ParserError, match="line 1: constant 'MY_CONST' not defined"):
         cs.load("#undef MY_CONST")  # This should raise an error since MY_CONST is not defined
+
+
+def test_undef_reserved_name(cs: cstruct) -> None:
+    """Test that a constant with the name of an attribute of a cstruct instance can be removed."""
+    cs.load("#define types 1\n#undef types")
+
+    assert "types" not in cs.consts
+    assert cs.uint8 is cs.types["uint8"]
 
 
 def test_conditional_ifdef(cs: cstruct) -> None:
@@ -512,6 +661,35 @@ def test_conditional_nested() -> None:
     assert cs.consts["MYVAR1"] == 3
 
 
+def test_conditional_skipped_text(cs: cstruct) -> None:
+    """Test that a skipped branch can hold any text, and that directives in its comments and strings don't end it."""
+    cdef = """
+    #ifdef __KERNEL__
+    #error don't include this, use $other
+    #if defined(A) && B > 1
+    #elif C
+    #else
+    #endif
+    int f(void) { return a->b; }
+    /*
+    #endif
+    */
+    char *s = "/*";  // it's /*
+    /* c */ # /* c */\f else
+    struct test {
+        uint8 a;
+    #ifdef __KERNEL__
+        spinlock_t lock @;
+    #endif
+        uint8 b;
+    };
+    #endif
+    """
+    cs.load(cdef)
+
+    assert list(cs.test.__members__) == ["a", "b"]
+
+
 def test_conditional_in_struct(cs: cstruct) -> None:
     cdef = """
     struct t_bitfield {
@@ -577,6 +755,23 @@ def test_conditional_parsing_error(cs: cstruct) -> None:
     with pytest.raises(ParserError, match="line 2: unclosed conditional statement"):
         cs.load(cdef)
 
+    # The line numbers after a skipped branch are correct
+    with pytest.raises(LexerError, match="line 4: unexpected character '@'"):
+        cs.load("#ifdef A\n@\n#endif\n@")
+
+    with pytest.raises(LexerError, match="line 2: unterminated comment"):
+        cs.load("#ifdef A\n/* c\n#endif")
+
+    # A condition can't be evaluated, so the branches after it are an error instead of being skipped
+    with pytest.raises(LexerError, match="line 3: unknown preprocessor directive '#elif'"):
+        cs.load("#ifdef A\n@\n#elif B\n#endif")
+
+    with pytest.raises(ParserError, match="line 1: expected IDENTIFIER, got ifdef"):
+        cs.load("typedef #ifdef A\n#endif")
+
+    with pytest.raises(ParserError, match="line 1: unclosed opening bracket"):
+        cs.load("struct test2 { uint8 a[(1\n#ifdef A\n)]; };")
+
 
 def test_multiple_declarators(cs: cstruct) -> None:
     """Test parsing of multiple declarators in a single struct field declaration."""
@@ -608,6 +803,39 @@ def test_multiple_declarators(cs: cstruct) -> None:
     # Another name has to follow a comma
     with pytest.raises(ParserError, match=r"line 1: expected one of .*, got ;"):
         cs.load("struct test2 { uint8 a,; };")
+
+
+def test_enum_definition_in_struct(cs: cstruct, compiled: bool) -> None:
+    """Test that an enum or flag that is only defined in a structure isn't a field, like in C."""
+    cdef = """
+    struct test {
+        enum kind : uint16 { A = 1 };
+        flag perms : uint8 { READ };
+        enum { SIZE = 2 };
+        enum { OTHER };
+        uint8   a[SIZE];
+        kind    b;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+    assert list(cs.test.__members__) == ["a", "b"]
+    assert cs.test.__size__ == 4
+    assert "perms" in cs.types
+
+    obj = cs.test(b"\x01\x02\x01\x00")
+    assert obj.a == [1, 2]
+    assert obj.b is cs.kind.A
+
+
+@pytest.mark.parametrize("type_", ["uint8", "kind", "enum kind", "array"])
+def test_field_without_name(cs: cstruct, type_: str) -> None:
+    """Test that a field without a name is an error, unless it's a structure or union."""
+    cs.load("enum kind : uint8 { A }; typedef uint8 array[2];")
+
+    with pytest.raises(ParserError, match=r"^line 1: expected one of .*, got ;"):
+        cs.load(f"struct test {{ {type_}; uint8 a; }};")
 
 
 def test_config_flags(cs: cstruct) -> None:
@@ -916,7 +1144,6 @@ def test_expression_arithmetic_error(cs: cstruct, cdef: str, line: int) -> None:
 @pytest.mark.parametrize(
     ("cdef", "line"),
     [
-        ("#define A 1\n#define B sizeof(unknown)\n#define C 1", 2),
         ("struct test {\n    char a[offsetof(unknown, b)];\n};", 2),
         ("enum test : uint8 {\n    A = 1,\n    B = sizeof(unknown)\n};", 3),
     ],
@@ -958,6 +1185,20 @@ def test_error_context(cs: cstruct) -> None:
     with pytest.raises(ParserError, match="line 4:") as exc_info:
         cs.load(src)
     assert str(exc_info.value) == "line 4: name 'x.y' cannot contain a dot\n  2: \n  3: struct a {\n  4:     uint8 x.y;"
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (r'"C:\Users"', r"truncated \UXXXXXXXX escape"),
+        (r'b"\u1234"', "ordinal not in range(256)"),
+    ],
+)
+def test_define_invalid_escape(cs: cstruct, value: str, message: str) -> None:
+    """Test that an invalid escape sequence in a string is an error at its line."""
+    with pytest.raises(ParserError) as exc_info:
+        cs.load(f"#define A 1\n#define B {value}")
+    assert str(exc_info.value) == f"line 2: invalid string {value}: {message}\n  1: #define A 1\n  2: #define B {value}"
 
 
 @pytest.mark.parametrize(
@@ -1004,6 +1245,7 @@ def test_error_context(cs: cstruct) -> None:
         ("1.2.3", "1.2.3"),
         ("1.5f", "1.5f"),
         ("10ms", "10ms"),
+        ("sizeof(struct later)", "sizeof(struct later)"),
     ],
 )
 def test_define_value(cs: cstruct, value: str, expected: int | str | bytes) -> None:

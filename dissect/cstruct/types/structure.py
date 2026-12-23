@@ -96,6 +96,7 @@ class StructureMetaType(MetaType):
 
     # Internal
     __align__: bool
+    __packed__ = False  # Whether the fields are not aligned, even if __align__ is set
     __anonymous__: bool
     __updating__ = False
     __compiled__ = False
@@ -143,6 +144,9 @@ class StructureMetaType(MetaType):
         field_names = []
         static_sizes = {}
         for field in fields:
+            if cls.__packed__:
+                field.alignment = 1
+
             if field._name in lookup and field._name != "_":
                 raise DefinitionError(f"Duplicate field name: {field._name}")
 
@@ -187,9 +191,9 @@ class StructureMetaType(MetaType):
 
         # If we're calling this as a class method or a function on the metaclass
         if issubclass(cls, type):
-            size, alignment = cls._calculate_size_and_offsets(cls, fields, align)
+            size, alignment = cls._calculate_size_and_offsets(cls, fields, align, classdict.get("__alignment__") or 0)
         else:
-            size, alignment = cls._calculate_size_and_offsets(fields, align)
+            size, alignment = cls._calculate_size_and_offsets(fields, align, cls.__alignment__ or 0)
 
         classdict["__size__"] = size
         classdict["__alignment__"] = alignment
@@ -197,16 +201,16 @@ class StructureMetaType(MetaType):
 
         return classdict
 
-    def _calculate_size_and_offsets(cls, fields: list[Field], align: bool = False) -> tuple[int | None, int]:
+    def _calculate_size_and_offsets(cls, fields: list[Field], align: bool, alignment: int) -> tuple[int | None, int]:
         """Iterate all fields in this structure to calculate the field offsets and total structure size.
 
         If a structure has a dynamic field, further field offsets will be set to None and ``self.__dynamic__``
         will be set to ``True``.
+
+        ``alignment`` is the minimum alignment of the structure, e.g. 8 for ``__attribute__((aligned(8)))``.
         """
         # The current offset, set to None if we become dynamic
         offset = 0
-        # The current alignment for this structure
-        alignment = 0
 
         # The type of the current storage unit of bit fields
         bits_type = None
@@ -666,9 +670,8 @@ class UnionMetaType(StructureMetaType):
 
         return obj
 
-    def _calculate_size_and_offsets(cls, fields: list[Field], align: bool = False) -> tuple[int | None, int]:
+    def _calculate_size_and_offsets(cls, fields: list[Field], align: bool, alignment: int) -> tuple[int | None, int]:
         size = 0
-        alignment = 0
 
         for field in fields:
             if size is not None:
