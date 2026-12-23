@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from dissect.cstruct.exception import DefinitionError, ExpressionParserError, UnknownIdentifierError
-from dissect.cstruct.lexer import IDENTIFIER_TYPES, Lexer, TokenCursor, TokenType, join_tokens
+from dissect.cstruct.lexer import IDENTIFIER_TYPES, Lexer, TokenCursor, TokenType, join_tokens, parse_number
 from dissect.cstruct.util import offsetof, sizeof
 
 if TYPE_CHECKING:
@@ -311,7 +311,7 @@ class Expression(TokenCursor):
             if token.type == TokenType.NUMBER:
                 self._take()
                 try:
-                    output.append((TokenType.NUMBER, int(token.value, 0)))
+                    output.append((TokenType.NUMBER, parse_number(token.value)))
                 except ValueError:
                     # E.g. 1.5f or 2LAYER
                     raise self._error(f"invalid number {token.value!r}") from None

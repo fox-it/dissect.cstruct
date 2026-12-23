@@ -53,6 +53,8 @@ testdata = [
     ("3 - 1", 2),
     ("(1 + 2)", 3),
     ("0x0 >> 0", 0x0),
+    ("010 + 0b11UL", 11),
+    ("0xFul - 00", 15),
     ("0x1 >> 0", 0x1),
     ("0x1 >> 1", 0x0),
     ("0xf0 >> 4", 0xF),
@@ -109,15 +111,21 @@ def test_expression(cs_with_consts: cstruct, expression: str, answer: int) -> No
     [
         pytest.param(
             "0b",
-            LexerError,
-            "invalid binary literal",
+            ExpressionParserError,
+            "^invalid number '0b'$",
             id="empty-binary-literal",
         ),
         pytest.param(
             "0x",
-            LexerError,
-            "invalid hexadecimal literal",
+            ExpressionParserError,
+            "^invalid number '0x'$",
             id="empty-hex-literal",
+        ),
+        pytest.param(
+            "08",
+            ExpressionParserError,
+            "^invalid number '08'$",
+            id="invalid-octal-literal",
         ),
         pytest.param(
             "$",

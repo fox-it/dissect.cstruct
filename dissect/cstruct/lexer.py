@@ -2,12 +2,8 @@ from __future__ import annotations
 
 import enum
 import re
-from typing import TYPE_CHECKING
 
 from dissect.cstruct.exception import LexerError
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 
 class TokenType(enum.Enum):
@@ -125,6 +121,8 @@ _SINGLE_CHARS = {
 
 # Like in C, a name can have letters of any language, e.g. café, so it matches every letter that str.isalpha() matches
 _RE_IDENTIFIER = re.compile(r"[^\W\d][\w.]*")
+# Like a preprocessing number in C, it includes letters, e.g. of 0x10 and 1UL, but also of an enum member named 32BIT
+_RE_NUMBER = re.compile(r"[0-9][\w.]*")
 _RE_WHITESPACE = re.compile(r"[ \t\r\n\f\v]+")
 _RE_STRING = re.compile(r"""(["'])(?:\\.|(?!\1)[^\\\n])*\1""")
 _COMMENT = r"/\*(?:[^*]|\*(?!/))*\*/"
@@ -155,6 +153,18 @@ def format_error_context(data: str, lineno: int, window: int = 1) -> str:
     context = re.split(r"\r?\n", data)[start:lineno]
     no_len = len(str(lineno)) + 2
     return "\n".join(f"{start + i + 1:>{no_len}}: {line}" for i, line in enumerate(context))
+
+
+def parse_number(number: str) -> int:
+    """Return the value of a decimal, hexadecimal, octal or binary number in C, e.g. 8 for ``010`` and 1 for ``1UL``.
+
+    Raises:
+        ValueError: If it isn't an integer, e.g. ``1.5`` or ``32BIT``.
+    """
+    digits = number.rstrip("uUlL")
+    if digits.startswith("0") and digits.isdecimal():
+        digits = f"0o{digits}"
+    return int(digits, 0)
 
 
 def unescape(string: str) -> str:
@@ -255,54 +265,21 @@ class Lexer:
         """Emit a token with the given type and value at the specified line and column."""
         self._tokens.append(Token(type, value, line, column))
 
-    def _read_conditional(
-        self, condition: str | Callable[[str], bool], *, or_eof: bool = True, invert: bool = False
-    ) -> str:
-        """Read while or until the current character matches the condition.
+    def _read_until(self, chars: str, *, or_eof: bool = True) -> str:
+        """Read until the current character is one of the given characters.
 
         Args:
-            condition: A function that returns ``True`` to stop.
+            chars: Characters to stop at.
             or_eof: If True, also stop if EOF is reached. If False, EOF will not stop the read and will raise an error.
-            invert: If True, invert the condition (i.e. read while it matches instead of until it matches).
         """
-        start = self._pos
-        while True:
-            if self.eof:
-                if not or_eof:
-                    self._assert_not_eof()
-                break
-
-            ch = self.data[self._pos]
-            if isinstance(condition, str):
-                if (ch in condition) != invert:
-                    break
-            else:
-                if condition(ch) != invert:
-                    break
-
-            self._pos += 1
-
         end = self._pos
-        self._pos = start
-        return self._take(end - start)
+        while end < len(self.data) and self.data[end] not in chars:
+            end += 1
 
-    def _read_until(self, condition: str | Callable[[str], bool], *, or_eof: bool = True) -> str:
-        """Read until the current character matches the condition.
-
-        Args:
-            condition: Characters to match, or a function that returns ``True`` to stop.
-            or_eof: If True, also stop if EOF is reached. If False, EOF will not stop the read and will raise an error.
-        """
-        return self._read_conditional(condition, or_eof=or_eof)
-
-    def _read_while(self, condition: str | Callable[[str], bool], *, or_eof: bool = True) -> str:
-        """Read while the current character matches the condition.
-
-        Args:
-            condition: Characters to match, or a function that returns ``True`` to continue.
-            or_eof: If True, also stop if EOF is reached. If False, EOF will not stop the read and will raise an error.
-        """
-        return self._read_conditional(condition, or_eof=or_eof, invert=True)
+        result = self._take(end - self._pos)
+        if not or_eof:
+            self._assert_not_eof()
+        return result
 
     def _skip_whitespace(self) -> None:
         """Skip whitespace characters."""
@@ -346,53 +323,6 @@ class Lexer:
         if match := _RE_IDENTIFIER.match(self.data, self._pos):
             return self._take(match.end() - self._pos)
         return ""
-
-    def _read_number(self) -> str:
-        """Read a numeric literal, supporting decimal, hex (0x), octal (0, 0o), binary (0b), and C-style suffixes."""
-        start = self._pos
-        is_float = False
-
-        if self._current() == "0" and self._peek() in ("x", "X", "b", "B", "o", "O"):
-            self._expect("0")  # Consume leading 0
-            suffix = self._take().lower()
-
-            if suffix == "x" and not self._read_while("0123456789abcdefABCDEF"):
-                raise self._error("invalid hexadecimal literal")
-
-            if suffix == "b" and not self._read_while("01"):
-                raise self._error("invalid binary literal")
-
-            if suffix == "o" and not self._read_while("01234567"):
-                raise self._error("invalid octal literal")
-
-        else:
-            # Consume decimal/octal digits
-            self._read_while("0123456789")
-
-            # Decimal point for float literals
-            if self._peek(0) == ".":
-                is_float = True
-                self._take()
-                self._read_while("0123456789")
-
-        raw = self._get(start, self._pos)
-
-        if not is_float:
-            # Strip C-style suffixes (ULL, ull, ul, u, l, ll, etc.)
-            self._read_while("uUlL")
-
-        # Like a C preprocessing number, letters after the digits are part of it, e.g. 32BIT or 2LAYER, which only an
-        # enum member name can be
-        if self._read_while(lambda ch: ch.isalnum() or ch in "_."):
-            return self._get(start, self._pos)
-
-        # Convert octal: leading 0 without 0x/0b → insert 'o'
-        if not is_float and len(raw) > 1 and raw[0] == "0" and raw[1].lower() not in ("x", "b", "o"):
-            if raw[1] not in "01234567":
-                raise self._error("invalid octal literal")
-            raw = raw[0] + "o" + raw[1:]
-
-        return raw
 
     def _read_string(self) -> str:
         """Read a string or character constant, including its quotes. Like in C, it can't continue on the next line."""
@@ -539,7 +469,8 @@ class Lexer:
                 self._emit(TokenType.BYTES, f"b{self._read_string()}", line, col)
 
             elif ch in "0123456789":
-                self._emit(TokenType.NUMBER, self._read_number(), line, col)
+                match = _RE_NUMBER.match(self.data, self._pos)
+                self._emit(TokenType.NUMBER, self._take(match.end() - self._pos), line, col)
 
             elif ch.isalpha() or ch == "_":
                 ident = self._read_identifier()

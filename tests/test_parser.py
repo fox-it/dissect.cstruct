@@ -381,7 +381,11 @@ def test_enum_flag_digit_member_name(cs: cstruct) -> None:
         32BIT = 1,
         64BIT = 2,
         2LAYER = 3,
-        01BIT = 4
+        01BIT = 4,
+        010 = 5,
+        1UL = 6,
+        0BIT = 7,
+        08 = 8
     };
 
     flag test_flag : uint8 {
@@ -393,9 +397,8 @@ def test_enum_flag_digit_member_name(cs: cstruct) -> None:
 
     assert cs.test_enum["32BIT"] == 1
     assert cs.test_enum["64BIT"] == 2
-    # Not a number with an L suffix or an octal number
-    assert cs.test_enum["2LAYER"] == 3
-    assert cs.test_enum["01BIT"] == 4
+    # The names are kept as they are written, also if they look like a number with a suffix or an octal or binary number
+    assert list(cs.test_enum.__members__) == ["32BIT", "64BIT", "2LAYER", "01BIT", "010", "1UL", "0BIT", "08"]
     assert cs.test_flag["32BIT"] == 1
     assert cs.test_flag["64BIT"] == 2
 

@@ -22,6 +22,7 @@ from dissect.cstruct.lexer import (
     TokenType,
     format_error_context,
     join_tokens,
+    parse_number,
     unescape,
 )
 from dissect.cstruct.types import BaseArray, BaseType, Enum, Field, Flag, Structure
@@ -557,7 +558,7 @@ class CStyleParser(Parser):
         if self._match(TokenType.COLON):
             token = self._expect(TokenType.NUMBER)
             try:
-                bits = int(token.value, 0)
+                bits = parse_number(token.value)
             except ValueError:
                 # E.g. 1.5
                 raise self._error(f"expected an integer bit field width, got {token.value}", token=token) from None
