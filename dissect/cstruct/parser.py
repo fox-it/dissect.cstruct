@@ -234,12 +234,10 @@ class CStyleParser(Parser):
                     if isinstance(value, str):
                         try:
                             value = Expression(value).evaluate(self.cs)
-                        except (LexerError, ExpressionParserError):
-                            # If evaluation fails, just keep it as a string (e.g. for macro-like constants)
+                        except (LexerError, ExpressionParserError, ResolveError):
+                            # If evaluation fails, just keep it as a string (e.g. for macro-like constants, or sizeof of
+                            # a type that is defined later)
                             pass
-                        except ResolveError as e:
-                            # E.g. sizeof of an unknown type
-                            raise self._located(e, token) from e
                         except (ArithmeticError, ValueError) as e:
                             # E.g. a division by zero or sizeof of a type with a dynamic size
                             raise self._error(str(e), token=token) from None

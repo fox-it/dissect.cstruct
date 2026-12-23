@@ -993,7 +993,6 @@ def test_expression_arithmetic_error(cs: cstruct, cdef: str, line: int) -> None:
 @pytest.mark.parametrize(
     ("cdef", "line"),
     [
-        ("#define A 1\n#define B sizeof(unknown)\n#define C 1", 2),
         ("struct test {\n    char a[offsetof(unknown, b)];\n};", 2),
         ("enum test : uint8 {\n    A = 1,\n    B = sizeof(unknown)\n};", 3),
     ],
@@ -1095,6 +1094,7 @@ def test_define_invalid_escape(cs: cstruct, value: str, message: str) -> None:
         ("1.2.3", "1.2.3"),
         ("1.5f", "1.5f"),
         ("10ms", "10ms"),
+        ("sizeof(struct later)", "sizeof(struct later)"),
     ],
 )
 def test_define_value(cs: cstruct, value: str, expected: int | str | bytes) -> None:
