@@ -56,8 +56,6 @@ class Field:
         self.type = type_
         self.bits = bits
         self.offset = offset
-        # The offset that was given in the definition, ``offset`` is also set when the structure is laid out
-        self.defined_offset = offset
         # The offset of the first bit of a bit field within its storage unit
         # A bit field with a bit offset of 0 starts a new storage unit
         self.bit_offset = 0

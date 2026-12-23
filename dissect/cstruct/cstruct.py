@@ -297,7 +297,7 @@ class cstruct:
 
         if "__fields__" in attrs:
             new_type.__fields__ = [
-                Field(field.name, self._copy_type(field.type, copies), field.bits, field.defined_offset)
+                Field(field.name, self._copy_type(field.type, copies), field.bits, field.offset)
                 for field in type_.__fields__
             ]
             new_type.commit()

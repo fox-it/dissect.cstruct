@@ -417,10 +417,14 @@ class _Declarative:
             for name, annotation in _get_annotations(cls).items()
         }
 
+        parents = [base for base in cls.__bases__ if getattr(base, "__fields__", None)]
+        if len(parents) > 1:
+            raise DefinitionError(f"Structure {cls.__name__!r} can't have more than one parent with fields")
+
         fields = [
-            Field(inherited.name, inherited.type, inherited.bits, inherited.defined_offset)
-            for base in cls.__bases__
-            for inherited in getattr(base, "__fields__", [])
+            Field(inherited.name, inherited.type, inherited.bits, inherited.offset)
+            for parent in parents
+            for inherited in parent.__fields__
         ]
         if not specs and not fields:
             # A base class that only has options for its subclasses
