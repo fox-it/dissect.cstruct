@@ -7,8 +7,9 @@ import pytest
 
 from dissect.cstruct.dump import dumps
 from dissect.cstruct.exception import DefinitionError, WriteError
-from dissect.cstruct.types import BaseType
+from dissect.cstruct.types import BaseType, Int
 from dissect.cstruct.types.base import BaseArray
+from tests.util import verify_compiled
 
 if TYPE_CHECKING:
     from dissect.cstruct.cstruct import Endianness, cstruct
@@ -213,3 +214,41 @@ def test_custom_deprecated_signature(cs: cstruct) -> None:
 
     # The type isn't added
     assert "OldRead" not in cs.types
+
+
+def test_custom_int_read(cs: cstruct, compiled: bool) -> None:
+    """Test that a custom type based on ``Int`` is read with its own ``_read`` method, wherever it's used."""
+
+    class Offset(Int):
+        @classmethod
+        def _read(cls, stream: BinaryIO, *, context: dict[str, Any] | None = None, endian: Endianness) -> Offset:
+            return cls.__new__(cls, super()._read(stream, context=context, endian=endian) + 100)
+
+    cs.add_custom_type("Offset", Offset, size=2, alignment=2, __signed__=False)
+    cdef = """
+    enum Kind : Offset { A = 101 };
+
+    union value {
+        Offset  a;
+        uint16  b;
+    };
+
+    struct test {
+        Offset  a;
+        Offset  b[2];
+        Kind    c;
+        value   d;
+        uint8   e;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    obj = cs.test(b"\x01\x00\x02\x00\x03\x00\x01\x00\x04\x00\x05")
+    assert obj.a == 101
+    assert obj.b == [102, 103]
+    assert obj.c == cs.Kind.A
+    assert obj.d.a == 104
+    assert obj.d.b == 4
+    assert obj.e == 5
+
+    assert verify_compiled(cs.test, compiled)

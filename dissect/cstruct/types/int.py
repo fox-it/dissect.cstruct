@@ -48,7 +48,8 @@ class Int(int, BaseType):
     def _read_array(
         cls, stream: BinaryIO, count: int, *, context: dict[str, Any] | None = None, endian: Endianness
     ) -> list[Self]:
-        if count == EOF:
+        # A subclass can have its own way of reading a value
+        if count == EOF or cls._read.__func__ is not Int._read.__func__:
             return MetaType._read_array(cls, stream, count, context=context, endian=endian)
 
         size = cls.__size__

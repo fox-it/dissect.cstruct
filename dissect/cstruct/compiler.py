@@ -217,7 +217,7 @@ _LITTLE_ENDIAN = "{" + ", ".join(repr(e) for e in _ENDIANNESS if ENDIANNESS_TO_B
 # Types of which the value can be used as an integer directly
 _INTEGER_TYPES = (Int, Packed, Enum, Flag)
 
-# Types of which the value can be packed, unless they have a custom way of writing
+# Types of which the value can be packed and unpacked, unless they have a custom way of writing or reading
 _PACKABLE_TYPES = (Array, Char, CharArray, Int, Packed, Pointer, Void, VoidArray, Wchar, WcharArray)
 
 
@@ -493,10 +493,14 @@ class _ReadSourceGenerator(_SourceGenerator):
                 and _inline_kind(field_type) is not None
             )
 
-            # Sub structures, arrays of structures, multi-dimensional and dynamic arrays
-            if (issubclass(field_type, Structure) and not inline) or (
-                issubclass(field_type, (Array, CharArray, WcharArray))
-                and (issubclass(field_type.__type__, (Structure, BaseArray)) or size is None)
+            # Sub structures, arrays of structures, multi-dimensional and dynamic arrays, and custom types
+            if (
+                (issubclass(field_type, Structure) and not inline)
+                or (
+                    issubclass(field_type, (Array, CharArray, WcharArray))
+                    and (issubclass(field_type.__type__, (Structure, BaseArray)) or size is None)
+                )
+                or (not field.bits and not inline and not _has_default_read(field_type))
             ):
                 yield from flush()
                 yield from align_to_field(field)
@@ -1205,9 +1209,10 @@ def _can_inline_fields(fields: list[Field], size: int, is_union: bool, in_union:
         if issubclass(field_type, Structure):
             if _inline_kind(field_type, in_union or is_union) is None:
                 return False
-        elif issubclass(field_type, (Array, CharArray, WcharArray)) and (
-            field_type.__dynamic__ or issubclass(field_type.__type__, (Structure, BaseArray, Pointer, Void))
-        ):
+        elif (
+            issubclass(field_type, (Array, CharArray, WcharArray))
+            and (field_type.__dynamic__ or issubclass(field_type.__type__, (Structure, BaseArray, Pointer, Void)))
+        ) or not _has_default_read(field_type):
             return False
 
         # Union members can be placed beyond the end of the union, which reads past its bytes
@@ -1237,12 +1242,22 @@ def _can_pack(type_: type[BaseType]) -> bool:
     ):
         return False
 
-    return any(issubclass(type_, base) and _has_default_write(type_, base) for base in _PACKABLE_TYPES)
+    return _has_default_methods(type_, "_write", "_write_array")
 
 
-def _has_default_write(type_: type[BaseType], base: type[BaseType]) -> bool:
-    """Return whether a type uses the write methods of its base type, and doesn't have custom ones."""
-    return all(getattr(type_, name).__func__ is getattr(base, name).__func__ for name in ("_write", "_write_array"))
+def _has_default_read(type_: type[BaseType]) -> bool:
+    """Return whether a type, or the type of the entries of an array, doesn't have a custom way of reading."""
+    if issubclass(type_, (Array, CharArray, WcharArray)):
+        type_ = type_.__type__
+    return _has_default_methods(_get_read_type(type_), "_read", "_read_array")
+
+
+def _has_default_methods(type_: type[BaseType], *names: str) -> bool:
+    """Return whether a type uses the given methods of its base type, and doesn't have custom ones."""
+    return any(
+        issubclass(type_, base) and all(getattr(type_, name).__func__ is getattr(base, name).__func__ for name in names)
+        for base in _PACKABLE_TYPES
+    )
 
 
 def _int_to_bytes(type_: type[Int], value: str) -> str:
