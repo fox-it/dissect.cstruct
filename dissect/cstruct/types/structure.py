@@ -837,8 +837,9 @@ class Union(Structure, metaclass=UnionMetaType):
                     # Changing a nested field rebuilds the union from the top level field it's in
                     member = attr or field._name
                     object.__setattr__(value, field._name, UnionProxy(self, member, nested_value))
-                    # The value of a nested union is already a proxy, so continue with the value behind it
-                    if isinstance(nested_value, UnionProxy):
+                    # The value of a nested union is already a proxy for each union it's in, so continue with the value
+                    # behind them
+                    while isinstance(nested_value, UnionProxy):
                         nested_value = nested_value.__target__
                     _proxy_structure(nested_value, member)
 

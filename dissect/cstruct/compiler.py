@@ -759,8 +759,12 @@ class _ReadSourceGenerator(_SourceGenerator):
                 value = f"list(map(_type_call, _repeat({element}), {getter}))"
 
             lines.extend(target(field, f"_type_call({array}, {value})"))
+            return lines
 
-        elif issubclass(field_type, (Char, CharArray)):
+        if issubclass(read_type, Int):
+            getter = f"_int_from_bytes({getter}, _byteorder[endian], signed={bool(read_type.__signed__)})"
+
+        if issubclass(field_type, (Char, CharArray)):
             lines.extend(target(field, f"_bytes_new({self._type_symbol(field.type)}, {getter})"))
 
         elif issubclass(field_type, WcharArray) or issubclass(read_type, Wchar):
@@ -776,19 +780,9 @@ class _ReadSourceGenerator(_SourceGenerator):
 
         elif issubclass(field_type, (Enum, Flag)):
             # Fast path the member lookup, the slow path takes care of unknown values
-            if issubclass(read_type, Int):
-                raw = f"_int_from_bytes({getter}, _byteorder[endian], signed={bool(read_type.__signed__)})"
-            else:
-                raw = getter
-
-            lines.append(f"_enum_value = {raw}")
+            lines.append(f"_enum_value = {getter}")
             lines.append(_member_lookup(self._type_symbol(field.type), "_enum_value"))
             lines.extend(target(field, "_member"))
-
-        elif issubclass(read_type, Int):
-            signed = bool(read_type.__signed__)
-            value = f"_int_from_bytes({getter}, _byteorder[endian], signed={signed})"
-            lines.extend(target(field, f"_type_call({self._type_symbol(field.type)}, {value})"))
 
         else:
             lines.extend(target(field, f"_type_call({self._type_symbol(field.type)}, {getter})"))

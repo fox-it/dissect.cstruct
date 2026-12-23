@@ -301,12 +301,13 @@ def test_pointer_changing_endian(cs: cstruct) -> None:
     assert obj.dereference(endian="<") == 0x04030201
 
 
-def test_pointer_int_type_array(cs: cstruct, compiled: bool) -> None:
-    """Test that compiled structures read arrays of pointers of ``Int`` types by the size of their entries."""
+def test_pointer_int_type(cs: cstruct, compiled: bool) -> None:
+    """Test that structures read pointers of ``Int`` types, also in arrays and in the given endianness."""
     cdef = """
     struct test {
         uint8   *a[2];
         uint8   b;
+        uint8   *c;
     };
     """
     cs.pointer = cs.uint24
@@ -314,11 +315,15 @@ def test_pointer_int_type_array(cs: cstruct, compiled: bool) -> None:
 
     assert verify_compiled(cs.test, compiled)
 
-    buf = b"\x01\x00\x00\x02\x00\x00\x03"
+    buf = b"\x01\x00\x00\x02\x00\x00\x03\x06\x00\x00"
     obj = cs.test(buf)
     assert obj.a == [1, 2]
     assert obj.b == 3
+    assert obj.c == 6
+    assert obj.c.dereference() == 3
     assert bytes(obj) == buf
+
+    assert cs.test(buf, endian=">").c == 0x060000
 
 
 def test_pointer_struct_write(cs: cstruct, compiled: bool) -> None:
