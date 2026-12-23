@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `f16`, `f32` and `f64` unpack floats, and `pf16`, `pf32` and `pf64` pack them, e.g. `f32(b"\x00\x00\x80\x3f")` is `1.0`.
 - `sizeof` and `offsetof` functions, e.g. `offsetof(cs.header, "size")`. `offsetof` can also be used in expressions, and raises an error for a bit field, like in C.
 - More than one name in a declaration, e.g. `uint8 *a, b[2];`, enums in structures, typedefs of enums, e.g. `typedef enum { RED } Color;`, and references to enums and flags, e.g. `enum color a;`.
-- With `align=True`, a structure with `__attribute__((packed))` after it isn't aligned, like in C.
+- With `align=True`, a structure with `__attribute__((packed))` isn't aligned, like in C.
 - C integer types that end with `int`, e.g. `unsigned long int`.
 - A character constant in an expression is a number, e.g. `enum { A = 'a' };` gives `A` the value 97.
 - Declarative syntax for structures and unions in `dissect.cstruct.declarative`, using classes with type annotations.
@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - A missing semicolon after a definition or a missing comma after an enum member with a value, e.g. `A = 1`, raises a `ParserError`.
   - A named nested structure is a type like any other, so two structures with the same name raise a `DefinitionError`.
   - Each name in a typedef has its own type, e.g. `PA` in `typedef struct { ... } *PA, A;` is a pointer instead of the structure.
+  - A field needs a name, unless it's a structure or union, e.g. `struct { int; };` raises a `ParserError`.
   - `#define A "10"` is the string `"10"` instead of the number 10.
   - `#elif` raises a `LexerError`, unless the whole conditional is skipped.
 - An array size uses the field before it instead of a constant with the same name, e.g. `n` in `struct { uint8 n; char d[n]; }` after `#define n 3`.
