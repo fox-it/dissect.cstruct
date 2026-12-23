@@ -62,7 +62,7 @@ from dissect.cstruct import compiler
 from dissect.cstruct.cstruct import cstruct
 from dissect.cstruct.exception import DefinitionError
 from dissect.cstruct.types.base import BaseArray, MetaType
-from dissect.cstruct.types.structure import Field
+from dissect.cstruct.types.structure import Field, StructureMetaType
 from dissect.cstruct.types.structure import Structure as _Structure
 from dissect.cstruct.types.structure import Union as _Union
 
@@ -443,12 +443,25 @@ class _Declarative:
 
         compiler.compile_structure(cls)
 
+    @classmethod
+    def _set_attributes(cls, attrs: dict[str, Any]) -> None:
+        # A class or its parents can define these methods too, so don't replace them. The methods below, which are the
+        # last ones that super() finds, call the generated ones.
+        cls.__generated__ = {name: attrs.pop(name) for name in ("__init__", "__eq__", "__hash__", "__bool__")}
+
+        if cls.__init__ is not _Declarative.__init__ or cls.__new__ is not object.__new__:
+            # Read with type.__call__, so that the __init__ or __new__ of the class is called
+            cls.__custom_init__ = True
+            attrs["__construct__"] = None
+
+        StructureMetaType._set_attributes(cls, attrs)
+
     if TYPE_CHECKING:
 
         def __init__(self, fh: bytes | memoryview | bytearray | BinaryIO | None = ..., /, **kwargs) -> None: ...
 
     else:
-        # A structure can define these methods itself, and call the generated ones with super()
+
         def __init__(self, /, *args, **kwargs):
             self.__class__.__generated__["__init__"](self, *args, **kwargs)
 
