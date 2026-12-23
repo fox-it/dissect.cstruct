@@ -277,7 +277,7 @@ class Expression(TokenCursor):
     def _parse_type_name(self) -> tuple[str, int, list[Expression]]:
         """Parse a type name like the type of a field, e.g. ``struct header *[4]``."""
         # Types share a single namespace, so the kind of a type is optional
-        self._match(TokenType.STRUCT, TokenType.UNION, TokenType.ENUM, TokenType.FLAG)
+        self._match(TokenType.STRUCT, TokenType.UNION, TokenType.ENUM)
 
         if not self._at(TokenType.IDENTIFIER):
             raise self._error(f"expected a type name, got {self._describe(self._current())}")

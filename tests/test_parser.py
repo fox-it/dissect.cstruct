@@ -8,7 +8,7 @@ from dissect.cstruct import cstruct
 from dissect.cstruct.exception import ParserError, ResolveError
 from dissect.cstruct.lexer import tokenize
 from dissect.cstruct.parser import CStyleParser
-from dissect.cstruct.types import BaseArray, Pointer, Structure
+from dissect.cstruct.types import BaseArray, Flag, Pointer, Structure
 from tests.util import verify_compiled
 
 
@@ -76,7 +76,7 @@ def test_struct_variables(cs: cstruct) -> None:
         ("struct a { uint8 x; }\nstruct b { uint8 x; };", "line 2: expected ;, got struct"),
         ("struct a { uint8 x; }\nunion b { uint8 x; };", "line 2: expected ;, got union"),
         ("struct a { uint8 x; }\nenum b : uint8 { C };", "line 2: expected ;, got enum"),
-        ("struct a { uint8 x; }\nflag b : uint8 { C };", "line 2: expected ;, got flag"),
+        ("struct a { uint8 x; }\nflag b : uint8 { C };", "line 2: expected ;, got b"),
         ("struct a { uint8 x; }\ntypedef uint8 b;", "line 2: expected ;, got typedef"),
         ("struct a { uint8 x; }\n#define B 1", "line 2: expected ;, got define"),
         ("struct a { uint8 x; }\n#[nocompile]\nstruct b { uint8 x; };", "line 2: expected ;, got nocompile"),
@@ -90,12 +90,12 @@ def test_struct_variables(cs: cstruct) -> None:
         ("struct a { uint8 x; } , b;", "line 1: expected ;, got ,"),
         (
             "struct a { uint8 x; } b,;",
-            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or FLAG or TYPEDEF, "
+            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or TYPEDEF, "
             "got ;",
         ),
         (
             "struct a { uint8 x; } *;",
-            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or FLAG or TYPEDEF, "
+            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or TYPEDEF, "
             "got ;",
         ),
         ("struct a { uint8 x; } b[2;", "line 1: expected ], got end of input"),
@@ -425,6 +425,39 @@ def test_define_flag_value(cs: cstruct) -> None:
 
     assert cs.consts["FLAG_VAL1"] == 1
     assert cs.consts["FLAG_VAL3"] == 3
+
+
+def test_flag_name(cs: cstruct) -> None:
+    """Test that ``flag`` can be the name of anything, because it isn't a keyword in C."""
+    cdef = """
+    #define flag 1
+    #ifdef flag
+    struct flag {
+        unsigned int flag;
+        char data[flag - 1];
+    };
+    #endif
+    #undef flag
+
+    typedef flag flag_t;
+
+    enum names { flag, other };
+
+    struct test {
+        flag a;
+        flag flag;
+        flag : uint8 { X } b;
+    };
+    """
+    cs.load(cdef)
+
+    assert cs.flag.__members__["flag"].type is cs.uint32
+    assert cs.flag(b"\x03\x00\x00\x00ab").data == b"ab"
+    assert cs.flag_t is cs.flag
+    assert cs.names.flag == 0
+    assert cs.test.__members__["a"].type is cs.flag
+    assert cs.test.__members__["flag"].type is cs.flag
+    assert issubclass(cs.test.__members__["b"].type, Flag)
 
 
 def test_undef(cs: cstruct) -> None:

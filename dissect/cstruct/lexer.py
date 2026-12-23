@@ -35,7 +35,6 @@ class TokenType(enum.Enum):
     STRUCT = "STRUCT"
     UNION = "UNION"
     ENUM = "ENUM"
-    FLAG = "FLAG"
     TYPEDEF = "TYPEDEF"
     SIZEOF = "SIZEOF"
     OFFSETOF = "OFFSETOF"
@@ -97,7 +96,6 @@ _C_KEYWORDS = {
     "struct": TokenType.STRUCT,
     "union": TokenType.UNION,
     "enum": TokenType.ENUM,
-    "flag": TokenType.FLAG,
     "typedef": TokenType.TYPEDEF,
 }
 

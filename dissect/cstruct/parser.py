@@ -176,7 +176,7 @@ class CStyleParser(Parser):
                     has_variable = self._match(TokenType.COMMA)
 
                 self._expect(TokenType.SEMICOLON)
-            elif token.type in (TokenType.ENUM, TokenType.FLAG):
+            elif self._at_enum_or_flag():
                 self._parse_enum_or_flag()
                 self._expect(TokenType.SEMICOLON)
             else:
@@ -429,11 +429,22 @@ class CStyleParser(Parser):
         self._flags.clear()
         return type
 
+    def _at_enum_or_flag(self) -> bool:
+        """Return whether the current token starts an enum or flag definition."""
+        if self._at(TokenType.ENUM):
+            return True
+
+        # The word flag isn't a keyword in C, so it's only one if the body of a flag follows, e.g. `flag name : uint8 {`
+        offset = 1
+        while self._peek(offset).type in (TokenType.IDENTIFIER, TokenType.COLON):
+            offset += 1
+        return self._current().value == "flag" and self._peek(offset).type == TokenType.LBRACE
+
     def _parse_enum_or_flag(self) -> type[Enum | Flag]:
         """Parse an enum or flag definition."""
-        start_token = self._expect(TokenType.ENUM, TokenType.FLAG)
+        start_token = self._take()
 
-        is_flag = start_token.type == TokenType.FLAG
+        is_flag = start_token.type != TokenType.ENUM
 
         name = None
         if self._at(TokenType.IDENTIFIER):
@@ -624,7 +635,7 @@ class CStyleParser(Parser):
         if first.type in (TokenType.STRUCT, TokenType.UNION):
             return self._parse_struct_or_union()
 
-        if first.type in (TokenType.ENUM, TokenType.FLAG):
+        if self._at_enum_or_flag():
             return self._parse_enum_or_flag()
 
         # Otherwise, accumulate identifiers for the type specifier until we hit a non-identifier or a field delimiter
