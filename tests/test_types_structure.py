@@ -2008,6 +2008,14 @@ def test_structure_write_dynamic_duplicate_field(cs: cstruct, compiled: bool) ->
         bytes(cs.test(b"\x02ab\x03"))
 
 
+def test_cdef_packed(cs: cstruct) -> None:
+    """Test that a packed structure is rendered with an attribute, because its layout is different otherwise."""
+    cs.load("struct test { uint8 a; };")
+    cs.test.__packed__ = True
+
+    assert cs.test.cdef() == "struct test {\n    uint8 a;\n} __attribute__((packed));"
+
+
 def test_structure_normalized_field_name(cs: cstruct, compiled: bool) -> None:
     """Test that a field keeps its name when Python normalizes that name in code, e.g. ``ﬁx`` to ``fix``."""
     cdef = """

@@ -101,6 +101,7 @@ class StructureMetaType(MetaType):
 
     # Internal
     __align__: bool
+    __packed__ = False  # Whether this structure can start at any offset in an aligned structure
     __anonymous__: bool
     __updating__ = False
     __compiled__ = False
@@ -1008,7 +1009,7 @@ def _render_body(type_: StructureMetaType | EnumMetaType, known: set[MetaType] |
             declaration = f"{declaration} : {field.bits}"
         lines.extend(f"    {line}" for line in f"{declaration};".split("\n"))
 
-    lines.append("}")
+    lines.append("} __attribute__((packed))" if type_.__packed__ else "}")
     return lines
 
 
