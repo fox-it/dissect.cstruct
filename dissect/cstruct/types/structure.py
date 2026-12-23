@@ -61,9 +61,6 @@ class Field:
         # The offset of the first bit of a bit field within its storage unit
         # A bit field with a bit offset of 0 starts a new storage unit
         self.bit_offset = 0
-        # Whether this field is written as null bytes, because the structure only keeps the value of a later field with
-        # the same name, e.g. for the first one of uint8 _; uint8 _;. A dynamic field doesn't have a size to write.
-        self.discarded = False
         self.alignment = type_.__alignment__ or 1
 
     @cached_property
@@ -102,12 +99,11 @@ class StructureMetaType(MetaType):
     # Internal
     __align__: bool
     __packed__ = False  # Whether the fields are not aligned, even if __align__ is set
-    __aligned__ = 0  # The minimum alignment
+    __min_alignment__ = 0
     __anonymous__: bool
     __updating__ = False
     __compiled__ = False
     __static_sizes__: dict[str, int]  # Cache of static sizes by field name
-    __custom_init__ = False  # Whether an __init__ or __new__ replaces the generated __init__
 
     def __new__(metacls, name: str, bases: tuple[type, ...], classdict: dict[str, Any], **kwargs) -> Self:  # type: ignore
         if (fields := classdict.pop("__members__", None)) is not None:
@@ -177,9 +173,6 @@ class StructureMetaType(MetaType):
             else:
                 lookup[field._name] = field
 
-            field.discarded = False
-            if previous := raw_lookup.get(field._name):
-                previous.discarded = not previous.type.__dynamic__
             raw_lookup[field._name] = field
 
         field_names = lookup.keys()
@@ -191,6 +184,7 @@ class StructureMetaType(MetaType):
 
         if issubclass(cls, UnionMetaType) or isinstance(cls, UnionMetaType):
             classdict["__write_field__"] = _write_field(raw_lookup.values())
+            classdict["__construct__"] = object.__new__
             classdict["__init__"] = _generate_union__init__(raw_lookup.values())
             # Not a great way to do this but it works for now
             classdict["__eq__"] = Union.__eq__
@@ -360,6 +354,7 @@ class StructureMetaType(MetaType):
         unit_type = None
         unit = 0
         struct_start = stream.tell()
+        lookup = cls.__lookup__
 
         for field in cls.__fields__:
             field_type = field.bits_type if field.bits else field.type
@@ -385,7 +380,7 @@ class StructureMetaType(MetaType):
                 stream.write(b"\x00" * align_pad)
                 offset += align_pad
 
-            value = None if field.discarded else getattr(data, field._name)
+            value = getattr(data, field._name) if lookup[field._name] is field or field.type.__dynamic__ else None
             if value is None:
                 value = field_type.__default__()
 
@@ -534,7 +529,10 @@ class Structure(BaseType, metaclass=StructureMetaType):
     __dynamic_sizes__: dict[str, int]
 
     __construct__: Callable[..., Self] | None = None
-    """Creates an instance from the values of all fields, without calling ``__init__``."""
+    """Creates an instance without calling ``__init__``, or ``None`` if a class has its own ``__init__`` or ``__new__``.
+
+    For a structure, the arguments are the values of all fields.
+    """
 
     def __len__(self) -> int:
         if self.__class__.__size__ is not None:
@@ -1011,8 +1009,8 @@ def _render_body(type_: StructureMetaType | EnumMetaType, known: set[MetaType] |
         lines.extend(f"    {line}" for line in f"{declaration};".split("\n"))
 
     attributes = ["packed"] if type_.__packed__ else []
-    if type_.__aligned__:
-        attributes.append(f"aligned({type_.__aligned__})")
+    if type_.__min_alignment__:
+        attributes.append(f"aligned({type_.__min_alignment__})")
 
     lines.append(f"}} __attribute__(({', '.join(attributes)}))" if attributes else "}")
     return lines
@@ -1071,7 +1069,15 @@ def _uses_generated_init(type_: type[Structure]) -> bool:
     The generated ``__init__`` is set together with ``__fields__``, so a subclass with only its own ``__init__``
     doesn't count.
     """
-    return "__fields__" in type_.__dict__ and not type_.__custom_init__ and type_.__new__ is object.__new__
+    return "__fields__" in type_.__dict__ and type_.__construct__ is not None and type_.__new__ is object.__new__
+
+
+def _is_discarded(type_: type[Structure], field: Field) -> bool:
+    """Return whether a field is written as null bytes, e.g. the first one of ``uint8 _; uint8 _;``.
+
+    A structure only keeps the value of the last field with a name. A dynamic field doesn't have a size to write.
+    """
+    return type_.__lookup__.get(field._name, field) is not field and not field.type.__dynamic__
 
 
 def _codegen(func: FunctionType) -> FunctionType:

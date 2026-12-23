@@ -456,7 +456,6 @@ class _Declarative:
 
         if cls.__init__ is not _Declarative.__init__ or cls.__new__ is not object.__new__:
             # Read with type.__call__, so that the __init__ or __new__ of the class is called
-            cls.__custom_init__ = True
             attrs["__construct__"] = None
 
         if not cls.__subclasses__():

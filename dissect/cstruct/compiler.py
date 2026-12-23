@@ -42,6 +42,7 @@ from dissect.cstruct.types.structure import (
     StructureMetaType,
     UnionMetaType,
     UnionProxy,
+    _is_discarded,
     _uses_generated_init,
 )
 from dissect.cstruct.util import ENDIANNESS_TO_BYTEORDER_MAP, _struct
@@ -960,7 +961,7 @@ class _WriteSourceGenerator(_SourceGenerator):
         # Fields of an anonymous structure are part of this structure
         name = f".{field.name}" if field.name else ""
         lines = [
-            f"_value = {None if field.discarded else _get_attribute('data', field._name)}",
+            f"_value = {None if _is_discarded(self.cls, field) else _get_attribute('data', field._name)}",
             f"if _value is None: _value = {type_}.__default__()",
             "try:",
             f"    {type_}._write(stream, _value, endian=endian)",
@@ -980,7 +981,7 @@ class _WriteSourceGenerator(_SourceGenerator):
         big = []
         for field in fields:
             # Enum members and plain integers are shifted the same way
-            value = "None" if field.discarded else _get_attribute("data", field._name)
+            value = "None" if _is_discarded(self.cls, field) else _get_attribute("data", field._name)
             value = self._load_value(field.bits_type, value, pack)
 
             # The bits of each field are signed by its own type, e.g. int8 f1 : 4, uint8 f2 : 4;
@@ -1010,7 +1011,7 @@ class _WriteSourceGenerator(_SourceGenerator):
     def _generate_packed_source(self, fields: list[Field]) -> Iterator[str]:
         """Generate the code for writing consecutive packed fields."""
         pack = _Pack()
-        self._pack_fields(fields, "data", pack)
+        self._pack_fields(self.cls, fields, "data", pack)
 
         if pack.items:
             yield self._generate_pack_source(pack)
@@ -1039,8 +1040,10 @@ class _WriteSourceGenerator(_SourceGenerator):
         pack.lines.append(f"if ({var} := {value}) is None: {var} = {self._type_symbol(type_)}.__default__()")
         return var
 
-    def _pack_fields(self, fields: list[Field], var: str, pack: _Pack, proxied: bool = False) -> None:
-        """Generate the code for packing the given fields of the object in ``var``.
+    def _pack_fields(
+        self, type_: type[Structure], fields: list[Field], var: str, pack: _Pack, proxied: bool = False
+    ) -> None:
+        """Generate the code for packing the given fields of the object in ``var``, which is of the given type.
 
         The fields of objects in a union are proxied, in which case we use the object behind the proxy.
         """
@@ -1050,7 +1053,7 @@ class _WriteSourceGenerator(_SourceGenerator):
                 pack.add(count, "x")
                 continue
 
-            if field.discarded:
+            if _is_discarded(type_, field):
                 pack.add(field.type.__size__, "x")
                 continue
 
@@ -1064,7 +1067,7 @@ class _WriteSourceGenerator(_SourceGenerator):
                     pack.lines.append(f"if type({nested}) is _UnionProxy: {nested} = {nested}.__target__")
 
                 if char == "S":
-                    self._pack_fields(field.type.__fields__, nested, pack, proxied)
+                    self._pack_fields(field.type, field.type.__fields__, nested, pack, proxied)
                 else:
                     self._pack_union(nested, field.type, pack)
                 continue
@@ -1079,7 +1082,7 @@ class _WriteSourceGenerator(_SourceGenerator):
                 self._witness(field.type)
 
         field = type_.__write_field__
-        self._pack_fields([field], var, pack, proxied=True)
+        self._pack_fields(type_, [field], var, pack, proxied=True)
         # A larger field with a repeated name isn't written, e.g. the first one of union { uint32 _; uint8 _; }
         pack.add(type_.__size__ - field.type.__size__, "x")
 

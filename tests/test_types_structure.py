@@ -2021,7 +2021,7 @@ def test_cdef_attributes(cs: cstruct, packed: bool, aligned: int, expected: str)
     """Test that the attributes of a structure are rendered, because its layout is different otherwise."""
     cs.load("struct test { uint8 a; };")
     cs.test.__packed__ = packed
-    cs.test.__aligned__ = aligned
+    cs.test.__min_alignment__ = aligned
 
     assert cs.test.cdef() == f"struct test {{\n    uint8 a;\n}}{expected};"
 
