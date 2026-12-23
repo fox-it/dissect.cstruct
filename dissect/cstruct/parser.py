@@ -171,7 +171,7 @@ class CStyleParser(Parser):
                     _, _, bits = self._parse_field_name(type_)
                     if bits is not None:
                         raise self._error("variables cannot have bitfields")
-                    self._skip_attributes()
+                    self._parse_attributes()
 
                     has_variable = self._match(TokenType.COMMA)
 
@@ -320,7 +320,7 @@ class CStyleParser(Parser):
             except DefinitionError as e:
                 raise self._located(e, start_token) from e
 
-            self._skip_attributes()
+            self._parse_attributes()
             if not self._match(TokenType.COMMA):
                 break
 
@@ -366,7 +366,7 @@ class CStyleParser(Parser):
             self._expect(TokenType.LBRACE)
             fields = self._parse_field_list()
             self._expect(TokenType.RBRACE)
-            self._skip_attributes()
+            is_packed = self._parse_attributes()
 
             # The fields are checked when the type is built from all of them, e.g. for a duplicate name
             try:
@@ -374,12 +374,16 @@ class CStyleParser(Parser):
                     is_anonymous = name is None
                     name = name or self.cs._next_anonymous()
 
-                    type = factory(name, fields, align=self.align, anonymous=is_anonymous)
+                    type = factory(name, [], align=self.align, anonymous=is_anonymous)
                     if self.compiled and "nocompile" not in self._flags:
                         type = compiler.compile_structure(type)
-                else:
-                    type.__fields__.extend(fields)
-                    type.commit()
+
+                if is_packed:
+                    type.__align__ = False
+                    type.__packed__ = True
+
+                type.__fields__.extend(fields)
+                type.commit()
             except DefinitionError as e:
                 raise self._located(e, start_token) from e
         except Exception:
@@ -392,13 +396,16 @@ class CStyleParser(Parser):
         self._flags.clear()
         return type
 
-    def _skip_attributes(self) -> None:
-        """Skip, and don't apply, the attributes after a structure or its names, e.g. ``__attribute__((packed))``."""
+    def _parse_attributes(self) -> bool:
+        """Parse attributes, e.g. ``__attribute__((packed))``. Return whether one is ``packed``, and ignore others."""
+        is_packed = False
         while self._current().value == "__attribute__":
             self._take()
             self._expect(TokenType.LPAREN)
-            self._collect_until(TokenType.RPAREN)
+            tokens = self._collect_until(TokenType.RPAREN)
             self._expect(TokenType.RPAREN)
+            is_packed |= any(token.value in ("packed", "__packed__") for token in tokens)
+        return is_packed
 
     def _at_enum_or_flag(self) -> bool:
         """Return whether the current token starts an enum or flag definition."""

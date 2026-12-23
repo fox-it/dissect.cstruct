@@ -96,6 +96,7 @@ class StructureMetaType(MetaType):
 
     # Internal
     __align__: bool
+    __packed__ = False  # Whether this structure can start at any offset in an aligned structure
     __anonymous__: bool
     __updating__ = False
     __compiled__ = False
@@ -192,7 +193,7 @@ class StructureMetaType(MetaType):
             size, alignment = cls._calculate_size_and_offsets(fields, align)
 
         classdict["__size__"] = size
-        classdict["__alignment__"] = alignment
+        classdict["__alignment__"] = 1 if cls.__packed__ else alignment
         classdict["__dynamic__"] = size is None
 
         return classdict

@@ -151,7 +151,7 @@ def test_integer_type_names(cs: cstruct, type_: str, expected: str) -> None:
 
 
 def test_struct_attributes(cs: cstruct) -> None:
-    """Test that GNU C attributes after a structure and its names are skipped."""
+    """Test that GNU C attributes are allowed after a structure and its names."""
     cdef = """
     struct a {
         uint8   x;
@@ -171,7 +171,7 @@ def test_struct_attributes(cs: cstruct) -> None:
     assert cs.b is cs.c
     assert "__attribute__" not in cs.types
 
-    # An attribute of a field can change the layout, so it isn't skipped
+    # An attribute of a field can change the layout, so it isn't ignored
     with pytest.raises(ResolveError, match="line 1: Unknown type uint8 x"):
         cs.load("struct d { uint8 x __attribute__((aligned(4))); };")
 

@@ -444,6 +444,48 @@ def test_align_after_dynamic_field(cs: cstruct, compiled: bool) -> None:
     assert bytes(obj) == buf
 
 
+def test_align_packed(cs: cstruct, compiled: bool) -> None:
+    """Test that a packed structure isn't aligned, and can start at any offset in an aligned structure, like in C."""
+    cdef = """
+    struct packed {
+        uint8   a;
+        uint32  b;
+        uint64  c;
+    } __attribute__((packed));
+
+    struct test {
+        uint8   a;
+        packed  b;
+        uint32  c;
+        union {
+            uint8   a[5];
+            uint32  b;
+        } __attribute__((unused, __packed__)) d[2];
+    };
+    """
+    cs.load(cdef, compiled=compiled, align=True)
+
+    assert verify_compiled(cs.packed, compiled)
+    assert verify_compiled(cs.test, compiled)
+
+    for packed in (cs.packed, cs.copy().packed):
+        assert [field.offset for field in packed.__fields__] == [0, 1, 5]
+        assert packed.__size__ == 13
+        assert packed.__alignment__ == 1
+
+    assert [field.offset for field in cs.test.__fields__] == [0, 1, 16, 20]
+    assert cs.test.__size__ == 32
+    assert cs.test.__alignment__ == 4
+
+    buf = bytes(range(1, 33))
+    obj = cs.test(buf)
+    assert obj.b.b == 0x06050403
+    assert obj.c == 0x14131211
+    assert obj.d[1].b == 0x1D1C1B1A
+    # The 2 bytes of padding before c and at the end are written as null bytes
+    assert bytes(obj) == buf[:14] + bytes(2) + buf[16:30] + bytes(2)
+
+
 def test_align_stream_position(cs: cstruct, compiled: bool) -> None:
     """Test that padding after a dynamic field or at the end of a structure follows the position in the stream."""
     cdef = """
