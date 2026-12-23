@@ -126,7 +126,7 @@ _SINGLE_CHARS = {
 # Like in C, a name can have letters of any language, e.g. café, so it matches every letter that str.isalpha() matches
 _RE_IDENTIFIER = re.compile(r"[^\W\d][\w.]*")
 _RE_WHITESPACE = re.compile(r"[ \t\r\n\f\v]+")
-_RE_DEFINE_LITERAL = re.compile(r"""(["'])(?:\\.|(?!\1)[^\\\n])*\1""")
+_RE_STRING = re.compile(r"""(["'])(?:\\.|(?!\1)[^\\\n])*\1""")
 _COMMENT = r"/\*(?:[^*]|\*(?!/))*\*/"
 # A conditional directive at the start of a line, or a comment or string, which can hold the text of one
 _RE_CONDITIONAL = re.compile(
@@ -394,30 +394,18 @@ class Lexer:
         return raw
 
     def _read_string(self) -> str:
-        """Read a quoted string."""
-        quote = self._expect('"', "'")  # Consume opening quote
-        start = self._pos
+        """Read a string or character constant, including its quotes. Like in C, it can't continue on the next line."""
+        if not (match := _RE_STRING.match(self.data, self._pos)):
+            raise self._error("unterminated string literal")
+        return self._take(match.end() - self._pos)
 
-        while not self.eof:
-            ch = self.data[self._pos]
-            if ch == "\\":
-                if self._pos + 1 < len(self.data):
-                    self._pos += 2
-                else:
-                    self._pos += 1
-                continue
-
-            if ch == quote:
-                break
-
-            self._pos += 1
-
-        end = self._pos
-        self._pos = start
-        result = self._take(end - start)
-        self._expect(quote)  # Consume closing quote
-
-        return result
+    def _read_character(self) -> str:
+        """Read a character constant as the number that it is in C, e.g. ``'A'`` is 65."""
+        literal = self._read_string()
+        try:
+            return str(ord(unescape(literal[1:-1])))
+        except (TypeError, UnicodeError):
+            raise self._error(f"invalid character constant {literal}") from None
 
     def _read_define_value(self) -> str:
         """Read the value of a ``#define`` up to the end of the line."""
@@ -428,9 +416,7 @@ class Lexer:
                 self._skip_comment()
                 value.append(" ")
             elif ch in ('"', "'"):
-                if not (match := _RE_DEFINE_LITERAL.match(self.data, self._pos)):
-                    raise self._error("unterminated string literal")
-                value.append(self._take(match.end() - self._pos))
+                value.append(self._read_string())
             else:
                 value.append(self._read_until("\n\"'/") or self._take())
 
@@ -478,7 +464,7 @@ class Lexer:
 
             ch = self._current()
             if ch == '"' or ch == "'":
-                value = self._read_string()
+                value = self._read_string()[1:-1]
             elif ch == "<":
                 self._expect("<")  # Consume `<`
                 value = self._read_until(">", or_eof=False)
@@ -536,13 +522,16 @@ class Lexer:
                 if self._read_preprocessor() in CONDITIONAL_TYPES:
                     return self._tokens
 
-            elif ch in ('"', "'"):
+            elif ch == '"':
                 self._emit(TokenType.STRING, self._read_string(), line, col)
+
+            elif ch == "'":
+                self._emit(TokenType.NUMBER, self._read_character(), line, col)
 
             elif ch in ("b", "B") and self._peek() in ("'", '"'):
                 # Binary string literal like `b"..."` or `b'...'`
                 self._take()  # Consume `b`
-                self._emit(TokenType.BYTES, f"b{self._read_string()!r}", line, col)
+                self._emit(TokenType.BYTES, f"b{self._read_string()}", line, col)
 
             elif ch in "0123456789":
                 self._emit(TokenType.NUMBER, self._read_number(), line, col)

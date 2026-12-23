@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from dissect.cstruct.dump import dumps
-from dissect.cstruct.exception import DefinitionError
+from dissect.cstruct.exception import DefinitionError, ParserError
 from dissect.cstruct.types.flag import Flag
 from tests.util import verify_compiled
 
@@ -449,6 +449,32 @@ def test_enum_reference_own_member(cs: cstruct, compiled: bool) -> None:
     assert cs.test.A == 0
     assert cs.test.B == 3
     assert cs.test.C == 4
+
+
+def test_enum_member_values(cs: cstruct) -> None:
+    """Test that a value can refer to constants and members before it, and that a character is a number."""
+    cdef = """
+    #define OFFSET 6
+    enum test {
+        a = 1,
+        b = a,
+        c = b + OFFSET,
+        d = 'a',
+        e = 'a' + 1
+    };
+    """
+    cs.load(cdef)
+
+    assert {name: member.value for name, member in cs.test.__members__.items()} == {
+        "a": 1,
+        "b": 1,
+        "c": 7,
+        "d": 97,
+        "e": 98,
+    }
+
+    with pytest.raises(ParserError, match=r"^line 1: Unmatched token: '\"a\"'"):
+        cs.load('enum test2 { a = 1, b = "a" };')
 
 
 def test_enum_default(cs: cstruct) -> None:
