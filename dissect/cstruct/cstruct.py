@@ -207,28 +207,8 @@ class cstruct:
         if load:
             self.load(load)
 
-    def __getattr__(
-        self, attr: str
-    ) -> (
-        type[
-            LEB128
-            | BaseType
-            | Char
-            | Enum
-            | Flag
-            | Int
-            | Packed[_int]
-            | Packed[_float]
-            | Pointer
-            | Structure
-            | Union
-            | Void
-            | Wchar
-        ]
-        | _int
-        | str
-        | bytes
-    ):
+    # A definition can add anything, so a type checker can't know the type of ``cs.header``, unless a stub declares it
+    def __getattr__(self, attr: str) -> Any:
         try:
             return self.consts[attr]
         except KeyError:
