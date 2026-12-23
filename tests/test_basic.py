@@ -920,6 +920,32 @@ def test_endian_attribute_invalid(cs: cstruct) -> None:
     assert cs.endian == "<"
 
 
+@pytest.mark.parametrize("name", ["cs", "size", "dynamic", "alignment", "ArrayType", "fields", "lookup"])
+def test_deprecated_names(cs: cstruct, compiled: bool, name: str) -> None:
+    """Test that the names of deprecated attributes of types can be used for fields and enum members."""
+    cdef = f"""
+    enum kind : uint8 {{ {name} = 1 }};
+
+    struct test {{
+        kind    a;
+        union {{
+            uint8   {name};
+            uint8   b;
+        }};
+    }};
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    obj = cs.test(b"\x01\x02")
+    assert obj.a is cs.kind[name]
+    assert getattr(obj, name) == 2
+
+    setattr(obj, name, 3)
+    assert bytes(obj) == b"\x01\x03"
+
+
 def test_deprecation_warnings(cs: cstruct) -> None:
     cdef = """
     struct test {
@@ -992,6 +1018,12 @@ def test_deprecation_warnings(cs: cstruct) -> None:
             DeprecationWarning, match=re.escape("The 'signed' property is deprecated, use '__signed__' instead.")
         ):
             _ = type_.signed
+
+    # The warning is for the line that uses the attribute, otherwise Python hides it by default
+    for type_, name in ((cs.test, "size"), (array, "type"), (cs.int24, "signed")):
+        with pytest.warns(DeprecationWarning, match=f"The '{name}' property is deprecated") as record:
+            getattr(type_, name)
+        assert record[0].filename == __file__
 
     # No test for the pointer type since it also conflicts with a bug fix
     # (accessing a field named 'type' on a pointer type)

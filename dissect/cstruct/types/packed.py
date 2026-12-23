@@ -143,6 +143,6 @@ class Packed(BaseType, Generic[T], metaclass=PackedMetaType):
         warnings.warn(
             "The 'packchar' property is deprecated, use '__fmt__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__fmt__

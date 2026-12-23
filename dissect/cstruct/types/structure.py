@@ -36,7 +36,7 @@ from dissect.cstruct.types.packed import Packed
 from dissect.cstruct.types.pointer import Pointer
 from dissect.cstruct.types.void import Void
 from dissect.cstruct.types.wchar import Wchar
-from dissect.cstruct.util import ENDIANNESS_TO_BYTEORDER_MAP
+from dissect.cstruct.util import ENDIANNESS_TO_BYTEORDER_MAP, typeproperty
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Mapping
@@ -495,23 +495,23 @@ class StructureMetaType(MetaType):
 
         return ("\n".join(consts) + "\n\n" if consts else "") + ("\n\n".join(blocks) if blocks else "")
 
-    @property
+    @typeproperty
     def fields(cls) -> dict[str, Field]:
         """List of :class:`Field` objects for this structure."""
         warnings.warn(
             "The 'fields' property is deprecated, use '__members__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__members__
 
-    @property
+    @typeproperty
     def lookup(cls) -> dict[str, Field]:
         """Mapping of "raw" field names to :class:`Field` objects."""
         warnings.warn(
             "The 'lookup' property is deprecated, use '__lookup__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__lookup__
 

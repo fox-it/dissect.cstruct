@@ -91,6 +91,6 @@ class Int(int, BaseType):
         warnings.warn(
             "The 'signed' property is deprecated, use '__signed__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__signed__
