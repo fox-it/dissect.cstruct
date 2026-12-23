@@ -302,6 +302,9 @@ class CStyleParser(Parser):
             type_, name, bits = self._parse_field_name(base_type)
             if bits is not None:
                 raise self._error("typedefs cannot have bitfields")
+            if "__aligned__" in self._parse_attributes():
+                # In C, this aligns the type but doesn't change its size
+                raise self._error("the name of a typedef cannot be aligned", token=start_token)
 
             # For convenience, we assign the typedef name to anonymous structs/unions
             # Only a name without a pointer or array is the struct itself, e.g. A in `typedef struct { ... } *PA, A;`
@@ -320,9 +323,6 @@ class CStyleParser(Parser):
             except DefinitionError as e:
                 raise self._located(e, start_token) from e
 
-            if "__aligned__" in self._parse_attributes():
-                # In C, this aligns the type but doesn't change its size
-                raise self._error("the name of a typedef cannot be aligned", token=start_token)
             if not self._match(TokenType.COMMA):
                 break
 
