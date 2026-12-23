@@ -519,10 +519,16 @@ class CStyleParser(Parser):
 
             base_type = self._parse_type_spec()
 
-            # Handle the case where a semicolon follows immediately (e.g., anonymous struct/unions)
-            has_name = not self._at(TokenType.SEMICOLON)
-            if not has_name:
-                fields.append(Field(None, base_type, None))
+            # Handle the case where a semicolon follows immediately
+            has_name = True
+            if self._at(TokenType.SEMICOLON):
+                if issubclass(base_type, Structure):
+                    # Anonymous struct/union
+                    fields.append(Field(None, base_type, None))
+                    has_name = False
+                elif self._previous().type == TokenType.RBRACE:
+                    # Like in C, only defining an enum/flag doesn't add a field, e.g. `enum name { A };`
+                    has_name = False
 
             # Handle multiple fields declared in the same line, e.g., `int x, y, z;` or `struct { ... } a, b;`
             # Each name starts from the base type, e.g. b is a char * in `char *a, *b;`, not a char **

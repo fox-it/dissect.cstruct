@@ -769,6 +769,39 @@ def test_multiple_declarators(cs: cstruct) -> None:
         cs.load("struct test2 { uint8 a,; };")
 
 
+def test_enum_definition_in_struct(cs: cstruct, compiled: bool) -> None:
+    """Test that an enum or flag that is only defined in a structure isn't a field, like in C."""
+    cdef = """
+    struct test {
+        enum kind : uint16 { A = 1 };
+        flag perms : uint8 { READ };
+        enum { SIZE = 2 };
+        enum { OTHER };
+        uint8   a[SIZE];
+        kind    b;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+    assert list(cs.test.__members__) == ["a", "b"]
+    assert cs.test.__size__ == 4
+    assert "perms" in cs.types
+
+    obj = cs.test(b"\x01\x02\x01\x00")
+    assert obj.a == [1, 2]
+    assert obj.b is cs.kind.A
+
+
+@pytest.mark.parametrize("type_", ["uint8", "kind", "enum kind", "array"])
+def test_field_without_name(cs: cstruct, type_: str) -> None:
+    """Test that a field without a name is an error, unless it's a structure or union."""
+    cs.load("enum kind : uint8 { A }; typedef uint8 array[2];")
+
+    with pytest.raises(ParserError, match=r"^line 1: expected one of .*, got ;"):
+        cs.load(f"struct test {{ {type_}; uint8 a; }};")
+
+
 def test_config_flags(cs: cstruct) -> None:
     """Test that we parse configuration flag directives correctly."""
     cdef = """
