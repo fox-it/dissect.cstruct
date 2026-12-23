@@ -89,6 +89,7 @@ _PP_KEYWORDS = {
     "include": TokenType.PP_INCLUDE,
 }
 PREPROCESSOR_TYPES = tuple(_PP_KEYWORDS.values())
+CONDITIONAL_TYPES = (TokenType.PP_IFDEF, TokenType.PP_IFNDEF, TokenType.PP_ELSE, TokenType.PP_ENDIF)
 
 _C_KEYWORDS = {
     "sizeof": TokenType.SIZEOF,
@@ -126,6 +127,17 @@ _SINGLE_CHARS = {
 _RE_IDENTIFIER = re.compile(r"[^\W\d][\w.]*")
 _RE_WHITESPACE = re.compile(r"[ \t\r\n]+")
 _RE_DEFINE_LITERAL = re.compile(r"""(["'])(?:\\.|(?!\1)[^\\\n])*\1""")
+_COMMENT = r"/\*(?:[^*]|\*(?!/))*\*/"
+# A conditional directive at the start of a line, or a comment or string, which can hold the text of one
+_RE_CONDITIONAL = re.compile(
+    rf"""
+    ^(?:[ \t]|{_COMMENT})*\#(?:[ \t]|{_COMMENT})*(?P<directive>if|ifdef|ifndef|elif|else|endif)\b
+    | {_COMMENT}
+    | //.*
+    | (["'])(?:\\.|(?!\2)[^\\\n])*\2
+    """,
+    re.MULTILINE | re.VERBOSE,
+)
 
 # A tuple, so that an error lists them in the same order every time
 IDENTIFIER_TYPES = (TokenType.IDENTIFIER, *_C_KEYWORDS.values())
@@ -419,8 +431,8 @@ class Lexer:
 
         return "".join(value).strip()
 
-    def _read_preprocessor(self) -> None:
-        """Read a preprocessor directive starting with ``#``."""
+    def _read_preprocessor(self) -> TokenType:
+        """Read a preprocessor directive starting with ``#``, and return its type."""
         line = self._line
         col = self._column
         self._expect("#")  # Consume `#`
@@ -434,7 +446,7 @@ class Lexer:
             self._expect("]")  # Consume `]`
 
             self._emit(TokenType.PP_FLAGS, value, line, col)
-            return
+            return TokenType.PP_FLAGS
 
         # Read the keyword after #
         self._skip_whitespace_and_comments()
@@ -445,14 +457,14 @@ class Lexer:
 
         self._emit(token_type, keyword, line, col)
 
-        if token_type == TokenType.PP_DEFINE:
+        if token_type in (TokenType.PP_DEFINE, TokenType.PP_UNDEF, TokenType.PP_IFDEF, TokenType.PP_IFNDEF):
             self._skip_whitespace_and_comments()
 
             if not (name := self._read_identifier()):
-                raise self._error("expected identifier after '#define'", lineno=line)
+                raise self._error(f"expected identifier after '#{keyword}'", lineno=line)
             self._emit(TokenType.IDENTIFIER, name, line)
 
-            if value := self._read_define_value():
+            if token_type == TokenType.PP_DEFINE and (value := self._read_define_value()):
                 self._emit(TokenType.STRING, value, line)
 
         elif token_type == TokenType.PP_INCLUDE:
@@ -472,8 +484,39 @@ class Lexer:
 
             self._emit(TokenType.STRING, value, line)
 
+        return token_type
+
     def tokenize(self) -> list[Token]:
         """Tokenize the input data and return a list of tokens."""
+        while not self._tokens or self._tokens[-1].type != TokenType.EOF:
+            self.tokenize_branch()
+        return self._tokens
+
+    def skip_branch(self) -> None:
+        """Skip to the directive that ends the current branch of a conditional, e.g. ``#else``.
+
+        Like in C, a skipped branch can hold any text, so it isn't tokenized.
+        """
+        depth = 0
+        end = len(self.data)
+        for match in _RE_CONDITIONAL.finditer(self.data, self._pos):
+            directive = match["directive"]
+            if directive in ("if", "ifdef", "ifndef"):
+                depth += 1
+            elif directive and depth == 0:
+                end = match.start()
+                break
+            elif directive == "endif":
+                depth -= 1
+
+        self._take(end - self._pos)
+
+    def tokenize_branch(self) -> list[Token]:
+        """Tokenize up to and including the next conditional directive, or the end of the input.
+
+        The next branch can be skipped with :meth:`skip_branch` before this method is called again. All calls add to
+        the same list of tokens.
+        """
         while not self.eof:
             self._skip_whitespace_and_comments()
             if self.eof:
@@ -485,7 +528,8 @@ class Lexer:
 
             if ch == "#":
                 # C-style preprocessor directive
-                self._read_preprocessor()
+                if self._read_preprocessor() in CONDITIONAL_TYPES:
+                    return self._tokens
 
             elif ch in ('"', "'"):
                 self._emit(TokenType.STRING, self._read_string(), line, col)
@@ -587,13 +631,13 @@ class TokenCursor:
         return self._take()
 
     def _collect_until(self, *terminators: TokenType) -> list[Token]:
-        """Collect tokens until one of the terminators is reached, tracking nesting."""
+        """Collect tokens until one of the terminators or a directive is reached, tracking nesting."""
         terminators_set = set(terminators)
         start = self._current()
         tokens: list[Token] = []
         depth = 0
 
-        while (token := self._current()).type != TokenType.EOF:
+        while (token := self._current()).type not in (TokenType.EOF, *PREPROCESSOR_TYPES):
             if depth == 0 and token.type in terminators_set:
                 break
 

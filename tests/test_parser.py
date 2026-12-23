@@ -5,7 +5,7 @@ import textwrap
 import pytest
 
 from dissect.cstruct import cstruct
-from dissect.cstruct.exception import ParserError, ResolveError
+from dissect.cstruct.exception import LexerError, ParserError, ResolveError
 from dissect.cstruct.lexer import tokenize
 from dissect.cstruct.parser import CStyleParser
 from dissect.cstruct.types import BaseArray, Flag, Pointer, Structure
@@ -90,13 +90,11 @@ def test_struct_variables(cs: cstruct) -> None:
         ("struct a { uint8 x; } , b;", "line 1: expected ;, got ,"),
         (
             "struct a { uint8 x; } b,;",
-            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or TYPEDEF, "
-            "got ;",
+            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or TYPEDEF, got ;",
         ),
         (
             "struct a { uint8 x; } *;",
-            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or TYPEDEF, "
-            "got ;",
+            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or TYPEDEF, got ;",
         ),
         ("struct a { uint8 x; } b[2;", "line 1: expected ], got end of input"),
         ("struct a { uint8 x; } b : 4;", "line 1: variables cannot have bitfields"),
@@ -545,6 +543,35 @@ def test_conditional_nested() -> None:
     assert cs.consts["MYVAR1"] == 3
 
 
+def test_conditional_skipped_text(cs: cstruct) -> None:
+    """Test that a skipped branch can hold any text, and that directives in its comments and strings don't end it."""
+    cdef = """
+    #ifdef __KERNEL__
+    #error don't include this, use $other
+    #if defined(A) && B > 1
+    #elif C
+    #else
+    #endif
+    int f(void) { return a->b; }
+    /*
+    #endif
+    */
+    char *s = "/*";  // it's /*
+    /* c */ # /* c */ else
+    struct test {
+        uint8 a;
+    #ifdef __KERNEL__
+        spinlock_t lock @;
+    #endif
+        uint8 b;
+    };
+    #endif
+    """
+    cs.load(cdef)
+
+    assert list(cs.test.__members__) == ["a", "b"]
+
+
 def test_conditional_in_struct(cs: cstruct) -> None:
     cdef = """
     struct t_bitfield {
@@ -609,6 +636,17 @@ def test_conditional_parsing_error(cs: cstruct) -> None:
     """
     with pytest.raises(ParserError, match="line 2: unclosed conditional statement"):
         cs.load(cdef)
+
+    # The line numbers after a skipped branch are correct
+    with pytest.raises(LexerError, match="line 4: unexpected character '@'"):
+        cs.load("#ifdef A\n@\n#endif\n@")
+
+    # A condition can't be evaluated, so the branches after it are an error instead of being skipped
+    with pytest.raises(LexerError, match="line 3: unknown preprocessor directive '#elif'"):
+        cs.load("#ifdef A\n@\n#elif B\n#endif")
+
+    with pytest.raises(ParserError, match="line 1: unclosed opening bracket"):
+        cs.load("struct test2 { uint8 a[(1\n#ifdef A\n)]; };")
 
 
 def test_multiple_declarators(cs: cstruct) -> None:

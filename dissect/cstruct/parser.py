@@ -15,13 +15,13 @@ from dissect.cstruct.exception import (
 )
 from dissect.cstruct.expression import Expression
 from dissect.cstruct.lexer import (
+    CONDITIONAL_TYPES,
     IDENTIFIER_TYPES,
-    PREPROCESSOR_TYPES,
+    Lexer,
     TokenCursor,
     TokenType,
     format_error_context,
     join_tokens,
-    tokenize,
 )
 from dissect.cstruct.types import BaseArray, BaseType, Enum, Field, Flag, Structure
 
@@ -77,6 +77,7 @@ class CStyleParser(Parser):
         self.compiled = compiled
         self.align = align
         self._data = None
+        self._lexer = None
 
         self._flags: list[str] = []
         self._conditional_stack: list[tuple[Token, bool]] = []
@@ -95,7 +96,8 @@ class CStyleParser(Parser):
 
         # Keep a reference for error messages
         self._data = data
-        self._reset_tokens(tokenize(data))
+        self._lexer = Lexer(data)
+        self._reset_tokens(self._lexer.tokenize_branch())
         self._parse()
 
     def _error(self, msg: str, *, token: Token | None = None) -> ParserError:
@@ -124,10 +126,6 @@ class CStyleParser(Parser):
             raise self._error(f"name {token.value!r} cannot contain a dot", token=token)
         return token
 
-    def _in_false_branch(self) -> bool:
-        """Return whether we're currently in a false conditional branch."""
-        return bool(self._conditional_stack) and not self._conditional_stack[-1][1]
-
     def _handle_preprocessor(self) -> bool:
         """Handle preprocessor directives.
 
@@ -135,7 +133,7 @@ class CStyleParser(Parser):
         """
         token = self._current()
 
-        if token.type in (TokenType.PP_IFDEF, TokenType.PP_IFNDEF, TokenType.PP_ELSE, TokenType.PP_ENDIF):
+        if token.type in CONDITIONAL_TYPES:
             self._handle_conditional()
             return True
 
@@ -266,70 +264,26 @@ class CStyleParser(Parser):
 
     def _handle_conditional(self) -> None:
         """Handle conditional directives: ``#ifdef``, ``#ifndef``, ``#else``, ``#endif``."""
-        if (token := self._take()).type not in (
-            TokenType.PP_IFDEF,
-            TokenType.PP_IFNDEF,
-            TokenType.PP_ELSE,
-            TokenType.PP_ENDIF,
-        ):
-            raise self._error("expected conditional directive")
+        token = self._take()
 
-        if token.type == TokenType.PP_IFDEF:
-            name = self._expect(TokenType.IDENTIFIER).value
-            if self._conditional_stack and not self._conditional_stack[-1][1]:
-                # Parent is false, so this child is always false
-                self._conditional_stack.append((token, False))
-            else:
-                self._conditional_stack.append((token, name in self.cs.consts))
+        if token.type in (TokenType.PP_IFDEF, TokenType.PP_IFNDEF):
+            is_defined = self._expect(TokenType.IDENTIFIER).value in self.cs.consts
+            self._conditional_stack.append((token, is_defined == (token.type == TokenType.PP_IFDEF)))
 
-        elif token.type == TokenType.PP_IFNDEF:
-            name = self._expect(TokenType.IDENTIFIER).value
-            if self._conditional_stack and not self._conditional_stack[-1][1]:
-                self._conditional_stack.append((token, False))
-            else:
-                self._conditional_stack.append((token, name not in self.cs.consts))
+        elif not self._conditional_stack:
+            raise self._error(f"#{token.value} without matching #ifdef/#ifndef", token=token)
 
         elif token.type == TokenType.PP_ELSE:
-            if not self._conditional_stack:
-                raise self._error("#else without matching #ifdef/#ifndef", token=token)
+            start_token, is_active = self._conditional_stack[-1]
+            self._conditional_stack[-1] = (start_token, not is_active)
 
-            # Only flip if parent is true (or there's no parent)
-            parent_active = len(self._conditional_stack) < 2 or self._conditional_stack[-2][1]
-            if parent_active:
-                self._conditional_stack[-1] = (self._conditional_stack[-1][0], not self._conditional_stack[-1][1])
-
-        elif token.type == TokenType.PP_ENDIF:
-            if not self._conditional_stack:
-                raise self._error("#endif without matching #ifdef/#ifndef", token=token)
+        else:
             self._conditional_stack.pop()
 
-        # If we ended up in a false branch, skip ahead to the matching #else/#endif
-        if self._in_false_branch():
-            self._skip_false_branch()
-
-    def _skip_false_branch(self) -> None:
-        """Skip all tokens in a false conditional branch until the matching ``#else`` or ``#endif``."""
-        depth = 0
-        while self._current().type != TokenType.EOF:
-            token_type = self._current().type
-
-            if token_type in (TokenType.PP_IFDEF, TokenType.PP_IFNDEF):
-                depth += 1
-                self._pos += 1
-                # Skip the identifier argument
-                if self._current().type != TokenType.EOF:
-                    self._pos += 1
-            elif token_type == TokenType.PP_ENDIF:
-                if depth == 0:
-                    return
-                depth -= 1
-                self._pos += 1
-            elif token_type == TokenType.PP_ELSE:
-                if depth == 0:
-                    return
-                self._pos += 1
-            else:
-                self._pos += 1
+        # The branch around this conditional is active, otherwise the whole conditional is skipped
+        if self._conditional_stack and not self._conditional_stack[-1][1]:
+            self._lexer.skip_branch()
+        self._lexer.tokenize_branch()
 
     # Type definitions
 
@@ -479,7 +433,7 @@ class CStyleParser(Parser):
 
             if self._match(TokenType.EQUALS):
                 # A directive also ends the value, e.g. #endif after the last member without a comma
-                if not (tokens := self._collect_until(TokenType.COMMA, TokenType.RBRACE, *PREPROCESSOR_TYPES)):
+                if not (tokens := self._collect_until(TokenType.COMMA, TokenType.RBRACE)):
                     raise self._error("expected an expression")
 
                 try:
