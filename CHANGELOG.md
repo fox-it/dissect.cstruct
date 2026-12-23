@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `#define A "10"` is the string `"10"` instead of the number 10.
   - `#elif` raises a `LexerError`, unless the whole conditional is skipped.
 - An array size uses the field before it instead of a constant with the same name, e.g. `n` in `struct { uint8 n; char d[n]; }` after `#define n 3`.
+- The padding of an aligned structure is relative to the start of the structure instead of the position in the stream, so it always takes `sizeof` bytes, e.g. also at offset 1 of a file.
 - Remove lookups, e.g. `$name = {...}`, and `cs.lookups`.
 - Remove the `deftype` argument of `load()` and `loadfile()`, and `cstruct.DEF_CSTYLE` and `cstruct.DEF_LEGACY`.
 - Rename `_buf` and `_endian` attributes of `Union` to `__buf__` and `__endian__`.
@@ -110,6 +111,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An empty expression raises "not enough operands" instead of "too many operands".
 - Writing an array with a fixed number of entries of a dynamic size, e.g. `uleb128 a[4]` or an array of structures with a dynamic size, pads it to its number of entries or raises a `WriteError` if it's too long, instead of writing as many entries as the value has.
 - Bit fields of a union are read and written in the first bits of the union, e.g. `union { int8 a:4; uint8 b; }` reads `0x9e` as `a = -2` instead of `-98`.
+- Repeated `_` fields are written as null bytes, except for the last one, instead of with the value of the last one, e.g. `uint8 _; uint8 a; uint8 _;` writes `01 02 03` as `00 02 03`.
 
 ## [4.7] - 20-11-2025
 
