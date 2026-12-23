@@ -498,7 +498,8 @@ def dumpstruct(
 
     if output == "print":
         print()
-        hexdump(data, palette=palette, offset=offset, autoskip=autoskip)
+        # The palette already has the colors, and hexdump prints with other colors by default
+        hexdump(data, palette=palette, offset=offset, pretty=False, autoskip=autoskip)
         print()
         print(out)
         return None

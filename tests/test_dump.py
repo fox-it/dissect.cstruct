@@ -99,6 +99,16 @@ def test_hexdump_pretty_print_conditions(capsys: pytest.CaptureFixture, monkeypa
     assert captured.out.startswith("00000000  00")
 
 
+def test_dumpstruct_print_without_color(cs: cstruct, capsys: pytest.CaptureFixture) -> None:
+    """Test that ``color=False`` prints the hexdump and the fields without colors."""
+    cs.load("struct test { uint8 a; };")
+    obj = cs.test(b"a")
+
+    dumpstruct(obj, color=False)
+    captured = capsys.readouterr()
+    assert captured.out == dumpstruct(obj, color=False, output="string") + "\n"
+
+
 def test_dumpstruct(cs: cstruct, capsys: pytest.CaptureFixture, compiled: bool) -> None:
     cdef = """
     struct test {
