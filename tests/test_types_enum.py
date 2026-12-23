@@ -519,6 +519,17 @@ def test_enum_without_members(cs: cstruct, definition: str) -> None:
     assert "test" not in cs.types
 
 
+def test_enum_attributes(cs: cstruct) -> None:
+    """Test that an enum can have attributes, except ``packed``, because that changes its size."""
+    cs.load("enum test { A } __attribute__((unused)); typedef enum { B } __attribute__((unused)) test2;")
+    assert cs.test.__size__ == cs.test2.__size__ == 4
+
+    with pytest.raises(
+        ParserError, match=r"^line 1: a packed enum is unsupported, use e.g. 'enum name : uint8' instead"
+    ):
+        cs.load("typedef enum { A } __attribute__((packed)) test3;")
+
+
 def test_enum_default(cs: cstruct) -> None:
     cdef = """
     enum test {

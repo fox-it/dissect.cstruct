@@ -504,6 +504,10 @@ class CStyleParser(Parser):
             raise self._error("expected at least one member")
         self._expect(TokenType.RBRACE)
 
+        if "__packed__" in self._parse_attributes():
+            # In C, this gives the enum the smallest type that fits its members
+            raise self._error("a packed enum is unsupported, use e.g. 'enum name : uint8' instead", token=start_token)
+
         factory = self.cs._make_flag if is_flag else self.cs._make_enum
         try:
             type_ = factory(name or "", base_type, values)
