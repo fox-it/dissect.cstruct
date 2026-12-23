@@ -333,6 +333,8 @@ class CStyleParser(Parser):
         Otherwise, the struct will not be registered and can only be used as an inline type for fields.
         """
         start_token = self._expect(TokenType.STRUCT, TokenType.UNION)
+        # Attributes can be before the name or after the body
+        is_packed = self._parse_attributes()
 
         is_union = start_token.type == TokenType.UNION
         factory = self.cs._make_union if is_union else self.cs._make_struct
@@ -366,7 +368,7 @@ class CStyleParser(Parser):
             self._expect(TokenType.LBRACE)
             fields = self._parse_field_list()
             self._expect(TokenType.RBRACE)
-            is_packed = self._parse_attributes()
+            is_packed |= self._parse_attributes()
 
             # The fields are checked when the type is built from all of them, e.g. for a duplicate name
             try:

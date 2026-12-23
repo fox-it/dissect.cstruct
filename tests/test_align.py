@@ -3,6 +3,8 @@ from __future__ import annotations
 from io import BytesIO
 from typing import TYPE_CHECKING
 
+import pytest
+
 from tests.util import verify_compiled
 
 if TYPE_CHECKING:
@@ -444,14 +446,19 @@ def test_align_after_dynamic_field(cs: cstruct, compiled: bool) -> None:
     assert bytes(obj) == buf
 
 
-def test_align_packed(cs: cstruct, compiled: bool) -> None:
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("struct packed", "__attribute__((packed))"),
+        ("struct __attribute__((packed)) packed", ""),
+        ("typedef struct __attribute__((packed))", "packed"),
+    ],
+)
+def test_align_packed(cs: cstruct, compiled: bool, before: str, after: str) -> None:
     """Test that a packed structure isn't aligned, and can start at any offset in an aligned structure, like in C."""
+    cs.load(f"{before} {{ uint8 a; uint32 b; uint64 c; }} {after};", compiled=compiled, align=True)
+
     cdef = """
-    struct packed {
-        uint8   a;
-        uint32  b;
-        uint64  c;
-    } __attribute__((packed));
 
     struct test {
         uint8   a;
