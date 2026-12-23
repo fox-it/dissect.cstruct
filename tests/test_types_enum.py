@@ -107,6 +107,15 @@ def test_enum_bad_type(cs: cstruct) -> None:
         cs._make_enum("Test", cs.char, {"A": 1, "B": 2, "C": 3})
 
 
+@pytest.mark.parametrize("name", ["mro", "_name_", "__name__", "_missing_", "_order_"])
+def test_enum_reserved_name(cs: cstruct, name: str) -> None:
+    """Test that a member name that Python doesn't allow, or leaves out without an error, is an error at its line."""
+    with pytest.raises(DefinitionError, match=r"^line 1: Invalid enum: "):
+        cs.load(f"enum test {{ {name} = 1 }};")
+
+    assert "test" not in cs.types
+
+
 def test_enum_eof(TestEnum: type[Enum]) -> None:
     with pytest.raises(EOFError, match="Read 0 bytes, but expected 1"):
         TestEnum(b"")
@@ -449,15 +458,6 @@ def test_enum_reference_own_member(cs: cstruct, compiled: bool) -> None:
     assert cs.test.A == 0
     assert cs.test.B == 3
     assert cs.test.C == 4
-
-
-@pytest.mark.parametrize("name", ["mro", "_name_", "__name__", "_missing_", "_order_"])
-def test_enum_reserved_name(cs: cstruct, name: str) -> None:
-    """Test that a member name that Python doesn't allow, or leaves out without an error, is an error at its line."""
-    with pytest.raises(DefinitionError, match=r"^line 1: Invalid enum: "):
-        cs.load(f"enum test {{ {name} = 1 }};")
-
-    assert "test" not in cs.types
 
 
 def test_enum_default(cs: cstruct) -> None:
