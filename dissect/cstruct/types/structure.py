@@ -101,7 +101,8 @@ class StructureMetaType(MetaType):
 
     # Internal
     __align__: bool
-    __packed__ = False  # Whether this structure can start at any offset in an aligned structure
+    __packed__ = False  # Whether the fields are not aligned, even if __align__ is set
+    __aligned__ = 0  # The minimum alignment
     __anonymous__: bool
     __updating__ = False
     __compiled__ = False
@@ -1009,7 +1010,11 @@ def _render_body(type_: StructureMetaType | EnumMetaType, known: set[MetaType] |
             declaration = f"{declaration} : {field.bits}"
         lines.extend(f"    {line}" for line in f"{declaration};".split("\n"))
 
-    lines.append("} __attribute__((packed))" if type_.__packed__ else "}")
+    attributes = ["packed"] if type_.__packed__ else []
+    if type_.__aligned__:
+        attributes.append(f"aligned({type_.__aligned__})")
+
+    lines.append(f"}} __attribute__(({', '.join(attributes)}))" if attributes else "}")
     return lines
 
 

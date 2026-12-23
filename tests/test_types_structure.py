@@ -2008,12 +2008,22 @@ def test_structure_write_dynamic_duplicate_field(cs: cstruct, compiled: bool) ->
         bytes(cs.test(b"\x02ab\x03"))
 
 
-def test_cdef_packed(cs: cstruct) -> None:
-    """Test that a packed structure is rendered with an attribute, because its layout is different otherwise."""
+@pytest.mark.parametrize(
+    ("packed", "aligned", "expected"),
+    [
+        (False, 0, ""),
+        (True, 0, " __attribute__((packed))"),
+        (False, 16, " __attribute__((aligned(16)))"),
+        (True, 4, " __attribute__((packed, aligned(4)))"),
+    ],
+)
+def test_cdef_attributes(cs: cstruct, packed: bool, aligned: int, expected: str) -> None:
+    """Test that the attributes of a structure are rendered, because its layout is different otherwise."""
     cs.load("struct test { uint8 a; };")
-    cs.test.__packed__ = True
+    cs.test.__packed__ = packed
+    cs.test.__aligned__ = aligned
 
-    assert cs.test.cdef() == "struct test {\n    uint8 a;\n} __attribute__((packed));"
+    assert cs.test.cdef() == f"struct test {{\n    uint8 a;\n}}{expected};"
 
 
 def test_structure_normalized_field_name(cs: cstruct, compiled: bool) -> None:
