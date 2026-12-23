@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from dissect.cstruct.dump import dumps
-from dissect.cstruct.exception import DefinitionError, ParserError
+from dissect.cstruct.exception import DefinitionError, ParserError, ResolveError
 from dissect.cstruct.types.flag import Flag
 from tests.util import verify_compiled
 
@@ -475,6 +475,34 @@ def test_enum_member_values(cs: cstruct) -> None:
 
     with pytest.raises(ParserError, match=r"^line 1: Unmatched token: '\"a\"'"):
         cs.load('enum test2 { a = 1, b = "a" };')
+
+
+def test_enum_reference(cs: cstruct, compiled: bool) -> None:
+    """Test that a field, array and typedef can refer to an enum with the ``enum`` keyword, like in C."""
+    cdef = """
+    enum color : uint8 { RED = 1, GREEN };
+    typedef enum color color_t;
+
+    struct test {
+        enum color  a;
+        enum color  b[2];
+        enum color  c : 4;
+        color_t     d : 4;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+    assert cs.color_t is cs.color
+
+    obj = cs.test(b"\x01\x02\x01\x12")
+    assert obj.a is cs.color.RED
+    assert obj.b == [cs.color.GREEN, cs.color.RED]
+    assert obj.c is cs.color.GREEN
+    assert obj.d is cs.color.RED
+
+    with pytest.raises(ResolveError, match=r"^line 1: Unknown type unknown"):
+        cs.load("struct test2 { enum unknown a; };")
 
 
 def test_enum_default(cs: cstruct) -> None:

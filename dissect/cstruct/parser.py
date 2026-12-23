@@ -395,7 +395,7 @@ class CStyleParser(Parser):
         return type
 
     def _skip_attributes(self) -> None:
-        """Skip the attributes after a structure or its names, e.g. ``__attribute__((packed))``, without applying them."""
+        """Skip the attributes after a structure or its names without applying them, e.g. ``__attribute__((packed))``."""
         while self._current().value == "__attribute__":
             self._take()
             self._expect(TokenType.LPAREN)
@@ -414,7 +414,7 @@ class CStyleParser(Parser):
         return self._peek(offset).type == TokenType.LBRACE
 
     def _parse_enum_or_flag(self) -> type[Enum | Flag]:
-        """Parse an enum or flag definition."""
+        """Parse an enum or flag definition, or a reference to an enum, e.g. ``enum name``."""
         start_token = self._take()
 
         is_flag = start_token.type != TokenType.ENUM
@@ -422,6 +422,13 @@ class CStyleParser(Parser):
         name = None
         if self._at(TokenType.IDENTIFIER):
             name = self._expect_name(TokenType.IDENTIFIER).value
+
+            if not self._at(TokenType.LBRACE, TokenType.COLON):
+                # enum name ... (type reference)
+                try:
+                    return self.cs.resolve(name)
+                except ResolveError as e:
+                    raise self._located(e, start_token) from e
 
         # Optional base type
         base_type_str = "uint32"

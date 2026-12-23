@@ -128,6 +128,28 @@ def test_struct_invalid_not_registered(cs: cstruct, cdef: str, name: str) -> Non
     assert cs.resolve(name).__size__ == 1
 
 
+@pytest.mark.parametrize(
+    ("type_", "expected"),
+    [
+        ("short int", "int16"),
+        ("signed short int", "int16"),
+        ("unsigned short int", "uint16"),
+        ("long int", "int32"),
+        ("signed long int", "int32"),
+        ("unsigned long int", "uint32"),
+        ("long long int", "int64"),
+        ("signed long long int", "int64"),
+        ("unsigned long long int", "uint64"),
+    ],
+)
+def test_integer_type_names(cs: cstruct, type_: str, expected: str) -> None:
+    """Test that the names of C integer types can end with ``int``."""
+    cs.load(f"struct test {{ {type_} a; {type_} *b; }};")
+
+    assert cs.test.__members__["a"].type is cs.types[expected]
+    assert cs.test.__members__["b"].type.__type__ is cs.types[expected]
+
+
 def test_struct_attributes(cs: cstruct) -> None:
     """Test that GNU C attributes after a structure and its names are skipped."""
     cdef = """
