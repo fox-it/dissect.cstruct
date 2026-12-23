@@ -491,6 +491,8 @@ class CStyleParser(Parser):
             values[member_name] = value
             self._match(TokenType.COMMA)  # optional trailing comma
 
+        if not values:
+            raise self._error("expected at least one member")
         self._expect(TokenType.RBRACE)
 
         factory = self.cs._make_flag if is_flag else self.cs._make_enum

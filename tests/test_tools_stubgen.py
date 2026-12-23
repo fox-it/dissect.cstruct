@@ -115,14 +115,15 @@ if TYPE_CHECKING:
         ),
         pytest.param(
             """
-            enum Test {};
+            enum Test { None };
             """,
             """
             class Test(Enum):
+                # None = ...
                 ...
 
             """,
-            id="empty",
+            id="only-invalid-names",
         ),
     ],
 )

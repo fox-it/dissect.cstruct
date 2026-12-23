@@ -507,6 +507,18 @@ def test_enum_reference(cs: cstruct, compiled: bool, keyword: str) -> None:
         cs.load(f"struct test2 {{ {keyword} unknown a; }};")
 
 
+@pytest.mark.parametrize(
+    "definition", ["enum test {}", "flag test {}", "enum {}", "enum test {\n#ifdef A\nB\n#endif\n}"]
+)
+def test_enum_without_members(cs: cstruct, definition: str) -> None:
+    """Test that an enum or flag needs at least one member, like in C."""
+    line = definition.count("\n") + 1
+    with pytest.raises(ParserError, match=f"^line {line}: expected at least one member"):
+        cs.load(f"{definition};")
+
+    assert "test" not in cs.types
+
+
 def test_enum_default(cs: cstruct) -> None:
     cdef = """
     enum test {
