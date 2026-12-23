@@ -557,7 +557,7 @@ def test_conditional_skipped_text(cs: cstruct) -> None:
     #endif
     */
     char *s = "/*";  // it's /*
-    /* c */ # /* c */ else
+    /* c */ # /* c */\f else
     struct test {
         uint8 a;
     #ifdef __KERNEL__
@@ -640,6 +640,9 @@ def test_conditional_parsing_error(cs: cstruct) -> None:
     # The line numbers after a skipped branch are correct
     with pytest.raises(LexerError, match="line 4: unexpected character '@'"):
         cs.load("#ifdef A\n@\n#endif\n@")
+
+    with pytest.raises(LexerError, match="line 2: unterminated comment"):
+        cs.load("#ifdef A\n/* c\n#endif")
 
     # A condition can't be evaluated, so the branches after it are an error instead of being skipped
     with pytest.raises(LexerError, match="line 3: unknown preprocessor directive '#elif'"):

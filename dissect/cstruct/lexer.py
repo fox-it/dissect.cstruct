@@ -131,10 +131,11 @@ _COMMENT = r"/\*(?:[^*]|\*(?!/))*\*/"
 # A conditional directive at the start of a line, or a comment or string, which can hold the text of one
 _RE_CONDITIONAL = re.compile(
     rf"""
-    ^(?:[ \t]|{_COMMENT})*\#(?:[ \t]|{_COMMENT})*(?P<directive>if|ifdef|ifndef|elif|else|endif)\b
+    ^(?:[ \t\f\v]|{_COMMENT})*\#(?:[ \t\f\v]|{_COMMENT})*(?P<directive>if|ifdef|ifndef|elif|else|endif)\b
     | {_COMMENT}
+    | (?P<unterminated>/\*)
     | //.*
-    | (["'])(?:\\.|(?!\2)[^\\\n])*\2
+    | (["'])(?:\\.|(?!\3)[^\\\n])*\3
     """,
     re.MULTILINE | re.VERBOSE,
 )
@@ -491,6 +492,10 @@ class Lexer:
         depth = 0
         end = len(self.data)
         for match in _RE_CONDITIONAL.finditer(self.data, self._pos):
+            if match["unterminated"]:
+                self._take(match.start() - self._pos)
+                raise self._error("unterminated comment")
+
             directive = match["directive"]
             if directive in ("if", "ifdef", "ifndef"):
                 depth += 1
