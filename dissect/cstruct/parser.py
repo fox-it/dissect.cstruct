@@ -390,14 +390,14 @@ class CStyleParser(Parser):
 
     def _at_enum_or_flag(self) -> bool:
         """Return whether the current token starts an enum or flag definition."""
-        if self._at(TokenType.ENUM):
-            return True
+        if self._current().value != "flag":
+            return self._at(TokenType.ENUM)
 
         # The word flag isn't a keyword in C, so it's only one if the body of a flag follows, e.g. `flag name : uint8 {`
         offset = 1
         while self._peek(offset).type in (TokenType.IDENTIFIER, TokenType.COLON):
             offset += 1
-        return self._current().value == "flag" and self._peek(offset).type == TokenType.LBRACE
+        return self._peek(offset).type == TokenType.LBRACE
 
     def _parse_enum_or_flag(self) -> type[Enum | Flag]:
         """Parse an enum or flag definition."""

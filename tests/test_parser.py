@@ -645,6 +645,9 @@ def test_conditional_parsing_error(cs: cstruct) -> None:
     with pytest.raises(LexerError, match="line 3: unknown preprocessor directive '#elif'"):
         cs.load("#ifdef A\n@\n#elif B\n#endif")
 
+    with pytest.raises(ParserError, match="line 1: expected IDENTIFIER, got ifdef"):
+        cs.load("typedef #ifdef A\n#endif")
+
     with pytest.raises(ParserError, match="line 1: unclosed opening bracket"):
         cs.load("struct test2 { uint8 a[(1\n#ifdef A\n)]; };")
 
