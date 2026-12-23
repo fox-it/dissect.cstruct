@@ -1359,3 +1359,22 @@ def test_read_offset_after_dynamic_field(cs: cstruct, compiled: bool) -> None:
     assert obj.d == 7
 
     assert verify_compiled(cs.test, compiled)
+
+
+@pytest.mark.parametrize(
+    ("cdef", "data"),
+    [
+        ("struct test { uint32 a[0]; };", b""),
+        ("struct test { char magic[4]; uint32 a[0]; };", b"abcd"),
+        ("struct test { uint16 f : 4; uint16 g : 12; uint32 a[0]; };", b"\x01\x02"),
+        ("union test { uint32 value; uint32 a[0]; };", b"\x01\x00\x00\x00"),
+    ],
+)
+def test_read_zero_length_array(cs: cstruct, compiled: bool, cdef: str, data: bytes) -> None:
+    """Test that an array without entries can be read if no other field in its block is unpacked."""
+    cs.load(cdef, compiled=compiled)
+
+    obj = cs.test(data)
+    assert obj.a == []
+    assert bytes(obj) == data
+    assert verify_compiled(cs.test, compiled)

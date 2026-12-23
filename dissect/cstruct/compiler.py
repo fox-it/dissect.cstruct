@@ -806,7 +806,8 @@ class _Unpack:
             self.index += count
 
     def has_values(self) -> bool:
-        return self.index > 0
+        # An array without entries has a value too, e.g. uint32 a[0]
+        return any(char != "x" for _, char in self.items)
 
     def functions(self, name: str) -> dict[str, Callable]:
         """Return the given function of the struct for every endianness."""
