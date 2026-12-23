@@ -35,6 +35,7 @@ class TokenType(enum.Enum):
     TYPEDEF = "TYPEDEF"
     SIZEOF = "SIZEOF"
     OFFSETOF = "OFFSETOF"
+    ATTRIBUTE = "ATTRIBUTE"
 
     # Operators
     PLUS = "+"
@@ -96,6 +97,7 @@ _C_KEYWORDS = {
     "enum": TokenType.ENUM,
     "flag": TokenType.FLAG,
     "typedef": TokenType.TYPEDEF,
+    "__attribute__": TokenType.ATTRIBUTE,
 }
 
 _SINGLE_CHARS = {
@@ -140,8 +142,12 @@ _RE_CONDITIONAL = re.compile(
     re.MULTILINE | re.VERBOSE,
 )
 
+# The names that a field can have, which are all words except __attribute__, because that can follow the type of a field
 # A tuple, so that an error lists them in the same order every time
-IDENTIFIER_TYPES = (TokenType.IDENTIFIER, *_C_KEYWORDS.values())
+IDENTIFIER_TYPES = (
+    TokenType.IDENTIFIER,
+    *(type_ for type_ in _C_KEYWORDS.values() if type_ != TokenType.ATTRIBUTE),
+)
 # The word flag starts a type like enum does, but it's not a keyword in C, so it can be a name everywhere else
 NAME_TYPES = (TokenType.IDENTIFIER, TokenType.FLAG)
 

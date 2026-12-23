@@ -552,6 +552,36 @@ def test_align_aligned_invalid(cs: cstruct, cdef: str, message: str) -> None:
     assert cs.load(cdef).test.__size__ == 1
 
 
+def test_align_field_attributes(cs: cstruct, compiled: bool) -> None:
+    """Test that a field or typedef can have attributes, but none that give it another alignment than its type."""
+    cdef = """
+    typedef uint64 __attribute__((aligned(8))) aligned_u64;
+
+    struct test {
+        uint8           a __attribute__((packed)), b __attribute__((unused));
+        uint64          c __attribute__((aligned(8)));
+        unsigned int __attribute__((aligned(4))) d[2] __attribute__((deprecated("use e")));
+        aligned_u64     e;
+    };
+    """
+    cs.load(cdef, compiled=compiled, align=True)
+
+    assert verify_compiled(cs.test, compiled)
+    assert [field.offset for field in cs.test.__fields__] == [0, 1, 8, 16, 24]
+    assert cs.test.__size__ == 32
+
+    for declaration, message in [
+        ("struct invalid { uint32 a, b __attribute__((aligned(8))); };", "changing the alignment of field 'b' is "),
+        ("struct invalid { uint32 a __attribute__((packed)); };", "changing the alignment of field 'a' is unsupported"),
+        ("typedef uint32 __attribute__((aligned(8))) invalid;", "the name of a typedef cannot be aligned"),
+    ]:
+        with pytest.raises(ParserError, match=f"^line 1: {message}"):
+            cs.load(declaration, align=True)
+
+        # Nothing is aligned by default, so it has no effect
+        cs.__class__().load(declaration)
+
+
 def test_align_stream_position(cs: cstruct, compiled: bool) -> None:
     """Test that padding after a dynamic field or at the end of a structure follows the position in the stream."""
     cdef = """

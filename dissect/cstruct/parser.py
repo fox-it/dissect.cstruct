@@ -296,6 +296,7 @@ class CStyleParser(Parser):
         self._expect(TokenType.TYPEDEF)
 
         base_type = self._parse_type_spec()
+        type_attrs = self._parse_attributes()
 
         # Parse one or more typedef names with modifiers (pointers, arrays)
         while self._at(*NAME_TYPES, TokenType.STAR):
@@ -303,8 +304,9 @@ class CStyleParser(Parser):
             type_, name, bits = self._parse_field_name(base_type)
             if bits is not None:
                 raise self._error("typedefs cannot have bitfields")
-            if "__alignment__" in self._parse_attributes():
-                # In C, this aligns the type but doesn't change its size
+            attrs = type_attrs | self._parse_attributes()
+            # In C, this aligns the type but doesn't change its size
+            if attrs.get("__alignment__", 1) > (type_.__alignment__ or 1):
                 raise self._error("the name of a typedef cannot be aligned", token=start_token)
 
             # For convenience, we assign the typedef name to anonymous structs/unions
@@ -406,8 +408,7 @@ class CStyleParser(Parser):
         Returns the attributes to set on the structure class. Other attributes, e.g. ``unused``, are ignored.
         """
         attrs = {}
-        while self._current().value == "__attribute__":
-            self._take()
+        while self._match(TokenType.ATTRIBUTE):
             self._expect(TokenType.LPAREN)
             self._expect(TokenType.LPAREN)
 
@@ -443,7 +444,7 @@ class CStyleParser(Parser):
 
         if is_flag and (
             self._at(TokenType.STAR)
-            or self._peek().type in (TokenType.SEMICOLON, TokenType.COMMA, TokenType.LBRACKET)
+            or self._peek().type in (TokenType.SEMICOLON, TokenType.COMMA, TokenType.LBRACKET, TokenType.ATTRIBUTE)
             or (self._peek().type == TokenType.COLON and self._peek(2).type == TokenType.NUMBER)
         ):
             # Only the name of a field follows, so this is a type that is named flag, e.g. `typedef int flag;`
@@ -534,6 +535,7 @@ class CStyleParser(Parser):
             self._assert_not_eof()
 
             base_type = self._parse_type_spec()
+            type_attrs = self._parse_attributes()
 
             # Handle the case where a semicolon follows immediately
             has_name = True
@@ -549,7 +551,16 @@ class CStyleParser(Parser):
             # Handle multiple fields declared in the same line, e.g., `int x, y, z;` or `struct { ... } a, b;`
             # Each name starts from the base type, e.g. b is a char * in `char *a, *b;`, not a char **
             while has_name:
+                start_token = self._current()
                 type_, name, bits = self._parse_field_name(base_type, names)
+                attrs = type_attrs | self._parse_attributes()
+
+                alignment = type_.__alignment__ or 1
+                if self.align and (
+                    attrs.get("__alignment__", 1) > alignment or ("__packed__" in attrs and alignment > 1)
+                ):
+                    raise self._error(f"changing the alignment of field {name!r} is unsupported", token=start_token)
+
                 fields.append(Field(name, type_, bits))
                 names[name] = None
 
@@ -676,6 +687,7 @@ class CStyleParser(Parser):
                 TokenType.COLON,
                 TokenType.COMMA,
                 TokenType.RBRACE,
+                TokenType.ATTRIBUTE,
             ):
                 # This identifier is followed by a field delimiter, it should be the field name,
                 # UNLESS the current parts don't form a valid type yet.

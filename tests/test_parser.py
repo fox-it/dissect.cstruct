@@ -173,10 +173,6 @@ def test_struct_attributes(cs: cstruct) -> None:
     assert cs.b is cs.c
     assert "__attribute__" not in cs.types
 
-    # An attribute of a field can change the layout, so it isn't ignored
-    with pytest.raises(ResolveError, match="line 1: Unknown type uint8 x"):
-        cs.load("struct d { uint8 x __attribute__((aligned(4))); };")
-
 
 def test_nested_structs(cs: cstruct, compiled: bool) -> None:
     """Test parsing of nested structs, including anonymous ones."""
