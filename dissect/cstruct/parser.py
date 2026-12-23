@@ -408,18 +408,23 @@ class CStyleParser(Parser):
         return is_packed
 
     def _at_enum_or_flag(self) -> bool:
-        """Return whether the current token starts an enum or flag definition."""
+        """Return whether the current token starts an enum or flag definition or reference."""
         if self._current().value != "flag":
             return self._at(TokenType.ENUM)
 
-        # The word flag isn't a keyword in C, so it's only one if the body of a flag follows, e.g. `flag name : uint8 {`
+        # The word flag isn't a keyword in C, so it can also be the name of a type, e.g. `flag field;`
+        # It's a reference if a type name and another name follow, e.g. `flag name field;`
+        if self._peek(1).type == TokenType.IDENTIFIER and self._peek(2).type in (TokenType.IDENTIFIER, TokenType.STAR):
+            return True
+
+        # It's a definition if a body follows, e.g. `flag name : uint8 {`
         offset = 1
         while self._peek(offset).type in (TokenType.IDENTIFIER, TokenType.COLON):
             offset += 1
         return self._peek(offset).type == TokenType.LBRACE
 
     def _parse_enum_or_flag(self) -> type[Enum | Flag]:
-        """Parse an enum or flag definition, or a reference to an enum, e.g. ``enum name``."""
+        """Parse an enum or flag definition, or a reference to one, e.g. ``enum name``."""
         start_token = self._take()
 
         is_flag = start_token.type != TokenType.ENUM

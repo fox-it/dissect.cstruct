@@ -517,7 +517,8 @@ def test_flag_name(cs: cstruct) -> None:
     struct test {
         flag a;
         flag flag;
-        flag : uint8 { X } b;
+        flag *b[sizeof(flag *)];
+        flag : uint8 { X } c;
     };
     """
     cs.load(cdef)
@@ -528,7 +529,7 @@ def test_flag_name(cs: cstruct) -> None:
     assert cs.names.flag == 0
     assert cs.test.__members__["a"].type is cs.flag
     assert cs.test.__members__["flag"].type is cs.flag
-    assert issubclass(cs.test.__members__["b"].type, Flag)
+    assert issubclass(cs.test.__members__["c"].type, Flag)
 
 
 def test_undef(cs: cstruct) -> None:
