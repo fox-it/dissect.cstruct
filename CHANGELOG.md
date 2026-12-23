@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An `endian` argument for reading, writing and `dereference()`, e.g. `cs.uint16(b"\x00\x01", endian=">")` is 1.
 - `f16`, `f32` and `f64` unpack floats, and `pf16`, `pf32` and `pf64` pack them, e.g. `f32(b"\x00\x00\x80\x3f")` is `1.0`.
 - `sizeof` and `offsetof` functions, e.g. `offsetof(cs.header, "size")`. `offsetof` can also be used in expressions, and raises an error for a bit field, like in C.
-- More than one name in a declaration, e.g. `uint8 *a, b[2];`, enums in structures, typedefs of enums, e.g. `typedef enum { RED } Color;`, and references to enums, e.g. `enum color a;`.
+- More than one name in a declaration, e.g. `uint8 *a, b[2];`, enums in structures, typedefs of enums, e.g. `typedef enum { RED } Color;`, and references to enums and flags, e.g. `enum color a;`.
 - With `align=True`, a structure with `__attribute__((packed))` after it isn't aligned, like in C.
 - C integer types that end with `int`, e.g. `unsigned long int`.
 - A character constant in an expression is a number, e.g. `enum { A = 'a' };` gives `A` the value 97.
