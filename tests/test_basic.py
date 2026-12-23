@@ -639,6 +639,19 @@ def test_copy(cs: cstruct, compiled: bool) -> None:
     assert obj.next == 2
 
 
+def test_copy_subclass_custom_type(cs: cstruct) -> None:
+    """Test that the copy of a subclass of a type is a subclass of the copy of that type."""
+
+    class Child(cs.uint24):
+        pass
+
+    cs.add_type("child", Child)
+
+    copy = cs.copy(endian=">")
+    assert issubclass(copy.child, copy.uint24)
+    assert copy.child(b"\x00\x00\x01") == 1
+
+
 def test_subclass_mixin(cs: cstruct, compiled: bool) -> None:
     """Test that the ``__init__`` of a class that isn't a structure is also called when a structure is read."""
     cs.load("struct base { uint8 a; };", compiled=compiled)

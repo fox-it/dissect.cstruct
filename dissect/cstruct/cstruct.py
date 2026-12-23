@@ -271,10 +271,10 @@ class cstruct:
             copies[type_].__original__ = type_.__original__
             return copies[type_]
 
-        # The bases of a structure can be structures of this instance too, e.g. for a declarative structure
-        bases = tuple(self._copy_type(base, copies) if "__fields__" in vars(base) else base for base in type_.__bases__)
-
+        # The bases can be types of this instance too, e.g. for a subclass of a declarative structure
+        bases = tuple(self._copy_type(base, copies) if "__cs__" in vars(base) else base for base in type_.__bases__)
         attrs = dict(vars(type_))
+
         if issubclass(type_, Structure):
             # A copy inherits the methods of the original, so that they can use super()
             bases = (type_, *bases)
