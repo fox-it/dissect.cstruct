@@ -438,7 +438,7 @@ class _Declarative:
         except Exception:
             # Don't leave a structure without its fields registered
             del cs.types[cls.__name__]
-            vars(cs).pop(cls.__name__, None)
+            cs._del_attr(cls.__name__)
             raise
 
         compiler.compile_structure(cls)

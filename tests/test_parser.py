@@ -5,7 +5,7 @@ import textwrap
 import pytest
 
 from dissect.cstruct import cstruct
-from dissect.cstruct.exception import LexerError, ParserError, ResolveError
+from dissect.cstruct.exception import DefinitionError, LexerError, ParserError, ResolveError
 from dissect.cstruct.lexer import tokenize
 from dissect.cstruct.parser import CStyleParser
 from dissect.cstruct.types import BaseArray, Flag, Pointer, Structure
@@ -104,6 +104,28 @@ def test_struct_invalid_variables(cs: cstruct, cdef: str, match: str) -> None:
     """Test that nothing other than variable declarations and a semicolon can follow a struct or union definition."""
     with pytest.raises(ParserError, match=match):
         cs.load(cdef)
+
+
+@pytest.mark.parametrize(
+    "cdef",
+    [
+        "struct {name} {{ uint8 a; nope b; }};",
+        "struct {name} {{ uint8 a; uint8 a; }};",
+        "struct {name} {{ uint8 a;",
+    ],
+)
+@pytest.mark.parametrize("name", ["test", "types"])
+def test_struct_invalid_not_registered(cs: cstruct, cdef: str, name: str) -> None:
+    """Test that an invalid structure isn't registered, also if its name is an attribute of a cstruct instance."""
+    with pytest.raises(DefinitionError):
+        cs.load(cdef.format(name=name))
+
+    assert name not in cs.types
+    assert not hasattr(cs, "test")
+
+    # The name can be used for another structure
+    cs.load(f"struct {name} {{ uint8 a; }};")
+    assert cs.resolve(name).__size__ == 1
 
 
 def test_nested_structs(cs: cstruct, compiled: bool) -> None:
@@ -469,6 +491,14 @@ def test_undef(cs: cstruct) -> None:
 
     with pytest.raises(ParserError, match="line 1: constant 'MY_CONST' not defined"):
         cs.load("#undef MY_CONST")  # This should raise an error since MY_CONST is not defined
+
+
+def test_undef_reserved_name(cs: cstruct) -> None:
+    """Test that a constant with the name of an attribute of a cstruct instance can be removed."""
+    cs.load("#define types 1\n#undef types")
+
+    assert "types" not in cs.consts
+    assert cs.uint8 is cs.types["uint8"]
 
 
 def test_conditional_ifdef(cs: cstruct) -> None:

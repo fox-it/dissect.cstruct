@@ -361,25 +361,32 @@ class CStyleParser(Parser):
                 except ResolveError as e:
                     raise self._located(e, start_token) from e
 
-        # Parse body
-        self._expect(TokenType.LBRACE)
-        fields = self._parse_field_list()
-        self._expect(TokenType.RBRACE)
-
-        # The fields are checked when the type is built from all of them, e.g. for a duplicate name
         try:
-            if type is None:
-                is_anonymous = name is None
-                name = name or self.cs._next_anonymous()
+            # Parse body
+            self._expect(TokenType.LBRACE)
+            fields = self._parse_field_list()
+            self._expect(TokenType.RBRACE)
 
-                type = factory(name, fields, align=self.align, anonymous=is_anonymous)
-                if self.compiled and "nocompile" not in self._flags:
-                    type = compiler.compile_structure(type)
-            else:
-                type.__fields__.extend(fields)
-                type.commit()
-        except DefinitionError as e:
-            raise self._located(e, start_token) from e
+            # The fields are checked when the type is built from all of them, e.g. for a duplicate name
+            try:
+                if type is None:
+                    is_anonymous = name is None
+                    name = name or self.cs._next_anonymous()
+
+                    type = factory(name, fields, align=self.align, anonymous=is_anonymous)
+                    if self.compiled and "nocompile" not in self._flags:
+                        type = compiler.compile_structure(type)
+                else:
+                    type.__fields__.extend(fields)
+                    type.commit()
+            except DefinitionError as e:
+                raise self._located(e, start_token) from e
+        except Exception:
+            # Don't leave a structure without its fields registered
+            if name in self.cs.types:
+                del self.cs.types[name]
+                self.cs._del_attr(name)
+            raise
 
         self._flags.clear()
         return type

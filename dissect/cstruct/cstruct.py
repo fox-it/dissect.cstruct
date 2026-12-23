@@ -323,6 +323,10 @@ class cstruct:
             return
         setattr(self, name, value)
 
+    def _del_attr(self, name: str) -> None:
+        if name not in _RESERVED_NAMES:
+            self.__dict__.pop(name, None)
+
     def add_type(self, name: str, type_: type[BaseType] | str, replace: bool = False) -> None:
         """Add a type or type alias.
 
@@ -411,7 +415,7 @@ class cstruct:
             KeyError: If the constant does not exist.
         """
         del self.consts[name]
-        self.__dict__.pop(name, None)
+        self._del_attr(name)
 
     def load(self, definition: str, deftype: _int | None = None, **kwargs) -> cstruct:
         """Parse structures from the given definitions using the given definition type.
