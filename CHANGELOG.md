@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `cs.cdef()` and `cls.cdef()` return the C definition of everything that is loaded, or of a single type.
+- An `endian` argument for reading, writing and `dereference()`, e.g. `cs.uint16(b"\x00\x01", endian=">")` is 1.
+- `f16`, `f32` and `f64` unpack floats, and `pf16`, `pf32` and `pf64` pack them, e.g. `f32(b"\x00\x00\x80\x3f")` is `1.0`.
+- `sizeof` and `offsetof` can be imported from `dissect.cstruct`, e.g. `offsetof(cs.header, "size")`.
+- A character constant in an expression is a number, e.g. `enum { A = 'a' };` gives `A` the value 97.
 - Declarative syntax for structures and unions in `dissect.cstruct.declarative`, using classes with type annotations.
 - `asdict()` returns the field values of a structure or union as a dict, with nested structures as dicts and arrays as lists. `asjson()` returns them as a JSON string, with bytes as base64 and enum members as numbers. `JSONEncoder` encodes structures as part of other data with `json.dumps()`.
 - `sizeof` and `offsetof` in expressions accept a type name like the type of a field, e.g. `sizeof(struct header *[4])`. An argument that isn't a type name raises an `ExpressionParserError` when the expression is created.
@@ -18,13 +23,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Optimize storage of field sizes.
 - Setting the `endian` attribute of a `cstruct` instance accepts the same values as the `endian` argument, e.g. `cs.endian = "big"`, and raises a `ValueError` for an invalid value.
-- Rename `_sizes` property of `Structure` to `__sizes__`.
-- Rename `_values` property of `Structure` to `__values__`.
+- Rename the module `dissect.cstruct.utils` to `dissect.cstruct.util`, and `dissect.cstruct.exceptions` to `dissect.cstruct.exception`.
+- The attributes of types, e.g. `cls.size`, and `cs.typedefs` can't be assigned anymore.
+- Definitions are parsed like C:
+  - A name after a structure is a variable instead of a type, e.g. `struct a { ... } b;` no longer defines `b`. Use `typedef struct a { ... } b;`.
+  - A missing semicolon after a definition or a missing comma after an enum value raises a `ParserError`.
+  - Two nested structures with the same name raise a `DefinitionError`.
+  - `#define A "10"` is the string `"10"` instead of the number 10.
+  - `#elif` raises a `LexerError`, unless the whole conditional is skipped.
+- An array size uses the field before it instead of a constant with the same name, e.g. `n` in `struct { uint8 n; char d[n]; }` after `#define n 3`.
+- Remove lookups, e.g. `$name = {...}`, and `cs.lookups`.
+- Remove the `deftype` argument of `load()` and `loadfile()`, and `cstruct.DEF_CSTYLE` and `cstruct.DEF_LEGACY`.
 - Rename `_buf` and `_endian` attributes of `Union` to `__buf__` and `__endian__`.
 - Rename the `signed` attribute of integer and LEB128 types to `__signed__`, like the other attributes of types. The `signed` property is deprecated.
-- Added `load` argument to `cstruct` class, allowing direct initialization with a definition (i.e. `cstruct(cdef)` instead of `cstruct().load(cdef)`. Other arguments to `cstruct` are now keyword only.
 - Replace `compiler.compile` and the `Compiler` class with `compiler.compile_structure`.
 - The `_read`, `_read_array`, `_read_0`, `_write`, `_write_array` and `_write_0` methods of types receive the endianness as a keyword-only `endian` argument, and `context` as a keyword. `add_custom_type()` raises a `DefinitionError` for a custom type whose methods don't accept `endian`.
 - Improve parsing performance:
@@ -38,7 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Improve writing performance:
   - The compiler now generates code for writing structures and unions too! It uses a similar approach, grouping fields and writes where possible.
   - `obj.dumps()` and `obj.write()` no longer create a `functools.partial` on every access. As a result, they no longer accept a `value` argument.
-- `dumpstruct` can return a tree of all fields with their offset, size and value, with `output="dict"` or `output="json"`. `dumpstruct` and `hexdump` moved from `dissect.cstruct.util` to `dissect.cstruct.dump`.
+- `dumpstruct` can return a tree of all fields with their offset, size and value, with `output="dict"` or `output="json"`. `dumpstruct` and `hexdump` moved from `dissect.cstruct.utils` to `dissect.cstruct.dump`.
 - `dumpstruct` shows the fields of every element of an array of structures or unions.
 - The arguments of `hexdump()` after `data` are keyword-only, e.g. `hexdump(data, offset=0x10)` instead of `hexdump(data, None, 0x10)`.
 - `dumpstruct()` has a new `autoskip` argument before `output`, so pass `output` as a keyword. A positional `output`, e.g. `dumpstruct(obj, None, 0, False, "string")`, is now taken as `autoskip`, and the result is printed instead of returned.
@@ -71,6 +83,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Deprecated
 
+- The attributes of types without underscores. Use `__cs__`, `__size__`, `__dynamic__`, `__alignment__`, `__ArrayType__`, `__type__`, `__num_entries__`, `__null_terminated__` and `__fmt__` (was `packchar`), and `__members__` (was `fields`) and `__lookup__` for structures.
+- `cs.typedefs`. Use `cs.types` instead.
 - `obj.dumps()` and `obj.write(fh)` on instances. Use `dumps(obj)`, `cls.dumps(obj)` and `cls.write(fh, obj)` instead.
 - `BitBuffer`. Structures and unions read and write their bit fields themselves.
 
@@ -96,6 +110,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An empty expression raises "not enough operands" instead of "too many operands".
 - Writing an array with a fixed number of entries of a dynamic size, e.g. `uleb128 a[4]` or an array of structures with a dynamic size, pads it to its number of entries or raises a `WriteError` if it's too long, instead of writing as many entries as the value has.
 - Bit fields of a union are read and written in the first bits of the union, e.g. `union { int8 a:4; uint8 b; }` reads `0x9e` as `a = -2` instead of `-98`.
+
+## [4.7] - 20-11-2025
+
+### Changed
+
+- Require Python 3.10 or newer.
+
+## [4.6] - 03-09-2025
+
+### Added
+
+- `load` argument for `cstruct`, e.g. `cstruct(cdef)` instead of `cstruct().load(cdef)`. The other arguments are now keyword-only.
+- Support for `#include`, which adds the name to `cs.includes`, and for `#ifdef`, `#ifndef`, `#else`, `#endif` and `#undef`.
+- Support for a typedef with a name and a pointer, e.g. `typedef struct { ... } A, *PA;`.
+
+### Changed
+
+- Only store the sizes of dynamic fields. The `_sizes` and `_values` properties of `Structure` are renamed to `__sizes__` and `__values__`.
+
+### Fixed
+
+- Python 3.14 support.
+- An array size can have a newline in it, e.g. `char a[4` and `];` on two lines.
 
 ## [4.5] - 20-05-2025
 
