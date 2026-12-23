@@ -15,7 +15,7 @@ class BitBuffer:
     Deprecated.
     """
 
-    def __init__(self, stream: BinaryIO, *, endian: str):
+    def __init__(self, stream: BinaryIO, endian: str):
         warnings.warn(
             "The 'BitBuffer' class is deprecated.",
             DeprecationWarning,
