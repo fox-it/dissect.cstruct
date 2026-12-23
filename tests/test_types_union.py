@@ -1021,6 +1021,43 @@ def test_union_update_anonymous_field(cs: cstruct, compiled: bool) -> None:
     assert bytes(obj) == b"\x03\x00\x02\x00"
 
 
+def test_union_field_discard_write(cs: cstruct, compiled: bool) -> None:
+    """Test that a union isn't written by a discarded field, because the union only keeps the value of the last one."""
+    cs.load("union test { uint32 _; uint16 a; uint8 _; };", compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    assert bytes(cs.test(b"\x01\x02\x03\x04")) == b"\x01\x02\x00\x00"
+
+
+def test_union_nested_levels(cs: cstruct, compiled: bool) -> None:
+    """Test that a field in several levels of unions can be read and updated, which rebuilds all of them."""
+    cdef = """
+    struct test {
+        union {
+            union {
+                union {
+                    union {
+                        uint8   a;
+                        uint8   b;
+                    } e;
+                } f;
+            } g;
+            uint8   h;
+        } i;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    obj = cs.test(b"\x01")
+    assert obj.i.g.f.e.a == 1
+
+    obj.i.g.f.e.a = 2
+    assert obj.i.g.f.e.b == 2
+    assert obj.i.h == 2
+    assert bytes(obj) == b"\x02"
+
+
 def test_union_in_union(cs: cstruct, compiled: bool) -> None:
     """Test that a union nested in a union can be created, read and updated."""
     cdef = """

@@ -31,6 +31,7 @@ from dissect.cstruct.types import (
     Wchar,
 )
 from dissect.cstruct.types.base import normalize_endianness
+from dissect.cstruct.types.structure import _render_define, _render_definition
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -93,17 +94,26 @@ class cstruct:
             "signed char": "int8",
             "unsigned char": "char",
             "short": "int16",
+            "short int": "int16",
             "signed short": "int16",
+            "signed short int": "int16",
             "unsigned short": "uint16",
+            "unsigned short int": "uint16",
             "int": "int32",
             "signed int": "int32",
             "unsigned int": "uint32",
             "long": "int32",
+            "long int": "int32",
             "signed long": "int32",
+            "signed long int": "int32",
             "unsigned long": "uint32",
+            "unsigned long int": "uint32",
             "long long": "int64",
+            "long long int": "int64",
             "signed long long": "int64",
+            "signed long long int": "int64",
             "unsigned long long": "uint64",
+            "unsigned long long int": "uint64",
 
             # Other convenience types
             "u8": "uint8",
@@ -247,16 +257,19 @@ class cstruct:
             copies[type_].__original__ = type_.__original__
             return copies[type_]
 
-        # A type is registered before its subclasses, e.g. a declarative structure, so the copy of its base exists
-        bases = tuple(copies.get(base, base) for base in type_.__bases__)
+        # The bases can be types of this instance too, e.g. for a subclass of a declarative structure
+        bases = tuple(self._copy_type(base, copies) if "__size__" in vars(base) else base for base in type_.__bases__)
+        attrs = dict(vars(type_))
+
+        if issubclass(type_, Structure):
+            # A copy inherits the methods of the original, so that they can use super()
+            bases = (type_, *bases)
+            attrs = {name: attrs[name] for name in ("__module__", "__doc__", "__fields__") if name in attrs}
 
         # The namespace of a class doesn't hold its qualified name, e.g. of a declarative structure in a function
-        attrs = {**vars(type_), "__qualname__": type_.__qualname__}
+        attrs["__qualname__"] = type_.__qualname__
 
         # Register the copy before copying the types it refers to, so that a structure can point to itself
-        if issubclass(type_, Structure):
-            attrs["__members__"] = []
-
         new_type = copies[type_] = self._make_type(
             type_.__name__,
             bases,
@@ -268,7 +281,7 @@ class cstruct:
         if issubclass(type_, (BaseArray, Pointer)):
             new_type.__type__ = self._copy_type(type_.__type__, copies)
 
-        if issubclass(type_, Structure):
+        if "__fields__" in attrs:
             new_type.__fields__ = [
                 Field(field.name, self._copy_type(field.type, copies), field.bits, field.offset)
                 for field in type_.__fields__
@@ -299,6 +312,10 @@ class cstruct:
         if name in _RESERVED_NAMES:
             return
         setattr(self, name, value)
+
+    def _del_attr(self, name: str) -> None:
+        if name not in _RESERVED_NAMES:
+            self.__dict__.pop(name, None)
 
     def add_type(self, name: str, type_: type[BaseType] | str, replace: bool = False) -> None:
         """Add a type or type alias.
@@ -388,7 +405,7 @@ class cstruct:
             KeyError: If the constant does not exist.
         """
         del self.consts[name]
-        self.__dict__.pop(name, None)
+        self._del_attr(name)
 
     def load(self, definition: str, **kwargs) -> cstruct:
         """Parse structures from the given C-like definitions, and add them to this cstruct instance.
@@ -429,22 +446,24 @@ class cstruct:
             if name in empty.consts:
                 continue
 
-            defines.append(f"#define {name} {value!r}")
+            defines.append(_render_define(name, value))
 
         if defines:
             blocks.append("\n".join(defines))
 
+        # A nested type is defined where it's first used, e.g. struct inner in struct outer { struct inner { ... } a; };
+        known = set()
         for name, typedef in self.types.items():
             if name in empty.types or not isinstance(typedef, type):
                 continue
 
-            if not issubclass(typedef, (Structure, Enum, Flag)):
+            if not issubclass(typedef, (Structure, Enum, Flag, BaseArray)):
                 continue
 
-            if typedef.__name__ == name:
-                blocks.append(typedef.cdef())
-            else:
-                blocks.append(f"typedef {typedef.__name__} {name};")
+            if typedef.__name__ == name and typedef in known:
+                continue
+
+            blocks.append(_render_definition(typedef, name, known))
 
         return "\n\n".join(blocks)
 
@@ -687,17 +706,26 @@ class cstruct:
         # signed char: TypeAlias = int8
         # signed char: TypeAlias = char
         short: TypeAlias = int16
+        # short int: TypeAlias = int16
         # signed short: TypeAlias = int16
+        # signed short int: TypeAlias = int16
         # unsigned short: TypeAlias = uint16
+        # unsigned short int: TypeAlias = uint16
         int: TypeAlias = int32
         # signed int: TypeAlias = int32
         # unsigned int: TypeAlias = uint32
         long: TypeAlias = int32
+        # long int: TypeAlias = int32
         # signed long: TypeAlias = int32
+        # signed long int: TypeAlias = int32
         # unsigned long: TypeAlias = uint32
+        # unsigned long int: TypeAlias = uint32
         # long long: TypeAlias = int64
+        # long long int: TypeAlias = int64
         # signed long long: TypeAlias = int64
+        # signed long long int: TypeAlias = int64
         # unsigned long long: TypeAlias = uint64
+        # unsigned long long int: TypeAlias = uint64
 
         u8: TypeAlias = uint8
         u16: TypeAlias = uint16

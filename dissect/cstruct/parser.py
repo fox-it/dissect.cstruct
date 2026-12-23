@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from dissect.cstruct import compiler
 from dissect.cstruct.exception import (
@@ -15,13 +15,16 @@ from dissect.cstruct.exception import (
 )
 from dissect.cstruct.expression import Expression
 from dissect.cstruct.lexer import (
+    CONDITIONAL_TYPES,
     IDENTIFIER_TYPES,
-    PREPROCESSOR_TYPES,
+    NAME_TYPES,
+    Lexer,
     TokenCursor,
     TokenType,
     format_error_context,
     join_tokens,
-    tokenize,
+    parse_number,
+    unescape,
 )
 from dissect.cstruct.types import BaseArray, BaseType, Enum, Field, Flag, Structure
 
@@ -75,6 +78,7 @@ class CStyleParser(Parser):
         self.compiled = compiled
         self.align = align
         self._data = None
+        self._lexer = None
 
         self._flags: list[str] = []
         self._conditional_stack: list[tuple[Token, bool]] = []
@@ -89,11 +93,13 @@ class CStyleParser(Parser):
         """Parse C-like definitions from the input data."""
         self.reset()
 
-        data = _join_line_continuations(data)
+        # A file can start with a byte order mark
+        data = _join_line_continuations(data.removeprefix("\ufeff"))
 
         # Keep a reference for error messages
         self._data = data
-        self._reset_tokens(tokenize(data))
+        self._lexer = Lexer(data)
+        self._reset_tokens(self._lexer.tokenize_branch())
         self._parse()
 
     def _error(self, msg: str, *, token: Token | None = None) -> ParserError:
@@ -122,10 +128,6 @@ class CStyleParser(Parser):
             raise self._error(f"name {token.value!r} cannot contain a dot", token=token)
         return token
 
-    def _in_false_branch(self) -> bool:
-        """Return whether we're currently in a false conditional branch."""
-        return bool(self._conditional_stack) and not self._conditional_stack[-1][1]
-
     def _handle_preprocessor(self) -> bool:
         """Handle preprocessor directives.
 
@@ -133,7 +135,7 @@ class CStyleParser(Parser):
         """
         token = self._current()
 
-        if token.type in (TokenType.PP_IFDEF, TokenType.PP_IFNDEF, TokenType.PP_ELSE, TokenType.PP_ENDIF):
+        if token.type in CONDITIONAL_TYPES:
             self._handle_conditional()
             return True
 
@@ -165,11 +167,12 @@ class CStyleParser(Parser):
                 type_ = self._parse_struct_or_union()
 
                 # Skip variable declarations after struct/union definitions
-                has_variable = self._at(TokenType.IDENTIFIER, TokenType.STAR)
+                has_variable = self._at(*NAME_TYPES, TokenType.STAR)
                 while has_variable:
                     _, _, bits = self._parse_field_name(type_)
                     if bits is not None:
                         raise self._error("variables cannot have bitfields")
+                    self._parse_attributes()
 
                     has_variable = self._match(TokenType.COMMA)
 
@@ -204,12 +207,15 @@ class CStyleParser(Parser):
                 while pos < len(value) and (match := _RE_DEFINE_STRING.match(value, pos)):
                     is_bytes, _, string, name = match.groups()
                     if name is None:
-                        # Flatten escape sequences, and keep other characters, e.g. "é" stays "é"
-                        if is_bytes:
-                            # E.g. b"é" is b"\xc3\xa9", the UTF-8 of é, like in C
-                            strings.append(string.encode().decode("unicode_escape").encode("latin-1"))
-                        else:
-                            strings.append(string.encode("latin-1", "backslashreplace").decode("unicode_escape"))
+                        try:
+                            if is_bytes:
+                                # E.g. b"é" is b"\xc3\xa9", the UTF-8 of é, like in C
+                                strings.append(string.encode().decode("unicode_escape").encode("latin-1"))
+                            else:
+                                strings.append(unescape(string))
+                        except UnicodeError as e:
+                            # E.g. "C:\Users"
+                            raise self._error(f"invalid string {value}: {e.reason}", token=token) from None
                     elif isinstance(constant := self.cs.consts.get(name), (str, bytes)):
                         strings.append(constant)
                     else:
@@ -231,12 +237,10 @@ class CStyleParser(Parser):
                     if isinstance(value, str):
                         try:
                             value = Expression(value).evaluate(self.cs)
-                        except (LexerError, ExpressionParserError):
-                            # If evaluation fails, just keep it as a string (e.g. for macro-like constants)
+                        except (LexerError, ExpressionParserError, ResolveError):
+                            # If evaluation fails, just keep it as a string (e.g. for macro-like constants, or sizeof of
+                            # a type that is defined later)
                             pass
-                        except ResolveError as e:
-                            # E.g. sizeof of an unknown type
-                            raise self._located(e, token) from e
                         except (ArithmeticError, ValueError) as e:
                             # E.g. a division by zero or sizeof of a type with a dynamic size
                             raise self._error(str(e), token=token) from None
@@ -264,70 +268,26 @@ class CStyleParser(Parser):
 
     def _handle_conditional(self) -> None:
         """Handle conditional directives: ``#ifdef``, ``#ifndef``, ``#else``, ``#endif``."""
-        if (token := self._take()).type not in (
-            TokenType.PP_IFDEF,
-            TokenType.PP_IFNDEF,
-            TokenType.PP_ELSE,
-            TokenType.PP_ENDIF,
-        ):
-            raise self._error("expected conditional directive")
+        token = self._take()
 
-        if token.type == TokenType.PP_IFDEF:
-            name = self._expect(TokenType.IDENTIFIER).value
-            if self._conditional_stack and not self._conditional_stack[-1][1]:
-                # Parent is false, so this child is always false
-                self._conditional_stack.append((token, False))
-            else:
-                self._conditional_stack.append((token, name in self.cs.consts))
+        if token.type in (TokenType.PP_IFDEF, TokenType.PP_IFNDEF):
+            is_defined = self._expect(TokenType.IDENTIFIER).value in self.cs.consts
+            self._conditional_stack.append((token, is_defined == (token.type == TokenType.PP_IFDEF)))
 
-        elif token.type == TokenType.PP_IFNDEF:
-            name = self._expect(TokenType.IDENTIFIER).value
-            if self._conditional_stack and not self._conditional_stack[-1][1]:
-                self._conditional_stack.append((token, False))
-            else:
-                self._conditional_stack.append((token, name not in self.cs.consts))
+        elif not self._conditional_stack:
+            raise self._error(f"#{token.value} without matching #ifdef/#ifndef", token=token)
 
         elif token.type == TokenType.PP_ELSE:
-            if not self._conditional_stack:
-                raise self._error("#else without matching #ifdef/#ifndef", token=token)
+            start_token, is_active = self._conditional_stack[-1]
+            self._conditional_stack[-1] = (start_token, not is_active)
 
-            # Only flip if parent is true (or there's no parent)
-            parent_active = len(self._conditional_stack) < 2 or self._conditional_stack[-2][1]
-            if parent_active:
-                self._conditional_stack[-1] = (self._conditional_stack[-1][0], not self._conditional_stack[-1][1])
-
-        elif token.type == TokenType.PP_ENDIF:
-            if not self._conditional_stack:
-                raise self._error("#endif without matching #ifdef/#ifndef", token=token)
+        else:
             self._conditional_stack.pop()
 
-        # If we ended up in a false branch, skip ahead to the matching #else/#endif
-        if self._in_false_branch():
-            self._skip_false_branch()
-
-    def _skip_false_branch(self) -> None:
-        """Skip all tokens in a false conditional branch until the matching ``#else`` or ``#endif``."""
-        depth = 0
-        while self._current().type != TokenType.EOF:
-            token_type = self._current().type
-
-            if token_type in (TokenType.PP_IFDEF, TokenType.PP_IFNDEF):
-                depth += 1
-                self._pos += 1
-                # Skip the identifier argument
-                if self._current().type != TokenType.EOF:
-                    self._pos += 1
-            elif token_type == TokenType.PP_ENDIF:
-                if depth == 0:
-                    return
-                depth -= 1
-                self._pos += 1
-            elif token_type == TokenType.PP_ELSE:
-                if depth == 0:
-                    return
-                self._pos += 1
-            else:
-                self._pos += 1
+        # The branch around this conditional is active, otherwise the whole conditional is skipped
+        if self._conditional_stack and not self._conditional_stack[-1][1]:
+            self._lexer.skip_branch()
+        self._lexer.tokenize_branch()
 
     # Type definitions
 
@@ -336,13 +296,18 @@ class CStyleParser(Parser):
         self._expect(TokenType.TYPEDEF)
 
         base_type = self._parse_type_spec()
+        type_attrs = self._parse_attributes()
 
         # Parse one or more typedef names with modifiers (pointers, arrays)
-        while self._at(TokenType.IDENTIFIER, TokenType.STAR):
+        while self._at(*NAME_TYPES, TokenType.STAR):
             start_token = self._current()
             type_, name, bits = self._parse_field_name(base_type)
             if bits is not None:
                 raise self._error("typedefs cannot have bitfields")
+            attrs = type_attrs | self._parse_attributes()
+            # In C, this aligns the type but doesn't change its size
+            if attrs.get("__alignment__", 1) > (type_.__alignment__ or 1):
+                raise self._error("the name of a typedef cannot be aligned", token=start_token)
 
             # For convenience, we assign the typedef name to anonymous structs/unions
             # Only a name without a pointer or array is the struct itself, e.g. A in `typedef struct { ... } *PA, A;`
@@ -373,6 +338,8 @@ class CStyleParser(Parser):
         Otherwise, the struct will not be registered and can only be used as an inline type for fields.
         """
         start_token = self._expect(TokenType.STRUCT, TokenType.UNION)
+        # Attributes can be before the name or after the body
+        attrs = self._parse_attributes()
 
         is_union = start_token.type == TokenType.UNION
         factory = self.cs._make_union if is_union else self.cs._make_struct
@@ -381,10 +348,10 @@ class CStyleParser(Parser):
         name = None
 
         if not self._at(TokenType.LBRACE):
-            if not self._at(TokenType.IDENTIFIER):
+            if not self._at(*NAME_TYPES):
                 raise self._error("expected struct name or '{'", token=start_token)
 
-            name = self._expect_name(TokenType.IDENTIFIER).value
+            name = self._expect_name(*NAME_TYPES).value
 
             # struct name { ... }
             if self._at(TokenType.LBRACE):
@@ -399,43 +366,97 @@ class CStyleParser(Parser):
                     raise self._located(e, start_token) from e
             else:
                 # struct typename ... (type reference)
-                try:
-                    return self.cs.resolve(name)
-                except ResolveError as e:
-                    raise self._located(e, start_token) from e
+                return self._resolve(name, start_token)
 
-        # Parse body
-        self._expect(TokenType.LBRACE)
-        fields = self._parse_field_list()
-        self._expect(TokenType.RBRACE)
-
-        # The fields are checked when the type is built from all of them, e.g. for a duplicate name
         try:
-            if type is None:
-                is_anonymous = name is None
-                name = name or self.cs._next_anonymous()
+            # Parse body
+            self._expect(TokenType.LBRACE)
+            fields = self._parse_field_list()
+            self._expect(TokenType.RBRACE)
+            attrs.update(self._parse_attributes())
 
-                type = factory(name, fields, align=self.align, anonymous=is_anonymous)
-                if self.compiled and "nocompile" not in self._flags:
-                    type = compiler.compile_structure(type)
-            else:
+            # The fields are checked when the type is built from all of them, e.g. for a duplicate name
+            try:
+                if type is None:
+                    is_anonymous = name is None
+                    name = name or self.cs._next_anonymous()
+
+                    type = factory(name, [], align=self.align, anonymous=is_anonymous)
+                    if self.compiled and "nocompile" not in self._flags:
+                        type = compiler.compile_structure(type)
+
+                for attr, value in attrs.items():
+                    setattr(type, attr, value)
+
                 type.__fields__.extend(fields)
                 type.commit()
-        except DefinitionError as e:
-            raise self._located(e, start_token) from e
+            except DefinitionError as e:
+                raise self._located(e, start_token) from e
+        except Exception:
+            # Don't leave a structure without its fields registered
+            if name in self.cs.types:
+                del self.cs.types[name]
+                self.cs._del_attr(name)
+            raise
 
         self._flags.clear()
         return type
 
+    def _parse_attributes(self) -> dict[str, Any]:
+        """Parse the attributes of a structure, e.g. ``__attribute__((packed, aligned(8)))``.
+
+        Returns the attributes to set on the structure class. Other attributes, e.g. ``unused``, are ignored.
+        """
+        attrs = {}
+        while self._match(TokenType.ATTRIBUTE):
+            self._expect(TokenType.LPAREN)
+            self._expect(TokenType.LPAREN)
+
+            while not self._match(TokenType.RPAREN):
+                token = self._expect(TokenType.IDENTIFIER)
+                tokens = []
+                if self._match(TokenType.LPAREN):
+                    tokens = self._collect_until(TokenType.RPAREN)
+                    self._expect(TokenType.RPAREN)
+
+                # The names can have underscores around them, e.g. __packed__
+                name = token.value.strip("_")
+                if name == "packed":
+                    attrs["__packed__"] = True
+                elif name == "aligned" and self.align:
+                    # Without a value it's the largest alignment of the platform, which is 16 on most
+                    alignment = self._evaluate(tokens) if tokens else 16
+                    if alignment <= 0 or alignment & (alignment - 1):
+                        raise self._error(f"alignment {alignment} is not a power of two", token=token)
+                    attrs["__alignment__"] = alignment
+
+                self._match(TokenType.COMMA)
+
+            self._expect(TokenType.RPAREN)
+
+        return attrs
+
     def _parse_enum_or_flag(self) -> type[Enum | Flag]:
-        """Parse an enum or flag definition."""
+        """Parse an enum or flag definition, or a reference to one, e.g. ``enum name``."""
         start_token = self._expect(TokenType.ENUM, TokenType.FLAG)
 
         is_flag = start_token.type == TokenType.FLAG
 
+        if is_flag and (
+            self._at(TokenType.STAR)
+            or self._peek().type in (TokenType.SEMICOLON, TokenType.COMMA, TokenType.LBRACKET, TokenType.ATTRIBUTE)
+            or (self._peek().type == TokenType.COLON and self._peek(2).type == TokenType.NUMBER)
+        ):
+            # Only the name of a field follows, so this is a type that is named flag, e.g. `typedef int flag;`
+            return self._resolve(start_token.value, start_token)
+
         name = None
-        if self._at(TokenType.IDENTIFIER):
-            name = self._expect_name(TokenType.IDENTIFIER).value
+        if self._at(*NAME_TYPES):
+            name = self._expect_name(*NAME_TYPES).value
+
+            if not self._at(TokenType.LBRACE, TokenType.COLON):
+                # enum name ... (type reference)
+                return self._resolve(name, start_token)
 
         # Optional base type
         base_type_str = "uint32"
@@ -445,10 +466,7 @@ class CStyleParser(Parser):
                 parts.append(token.value)
             base_type_str = " ".join(parts)
 
-        try:
-            base_type = self.cs.resolve(base_type_str)
-        except ResolveError as e:
-            raise self._located(e, start_token) from e
+        base_type = self._resolve(base_type_str, start_token)
 
         self._expect(TokenType.LBRACE)
 
@@ -462,20 +480,14 @@ class CStyleParser(Parser):
 
             # For historical reasons, we allow enum/flag member names to start with a digit
             # E.g. `32BIT`, which the lexer gives as a number
-            member_name = self._expect_name(TokenType.NUMBER, TokenType.IDENTIFIER).value
+            member_name = self._expect_name(TokenType.NUMBER, *NAME_TYPES).value
 
             if self._match(TokenType.EQUALS):
                 # A directive also ends the value, e.g. #endif after the last member without a comma
-                if not (tokens := self._collect_until(TokenType.COMMA, TokenType.RBRACE, *PREPROCESSOR_TYPES)):
+                if not (tokens := self._collect_until(TokenType.COMMA, TokenType.RBRACE)):
                     raise self._error("expected an expression")
 
-                try:
-                    value = Expression(join_tokens(tokens)).evaluate(self.cs, values)
-                except ResolveError as e:
-                    # E.g. sizeof of an unknown type
-                    raise self._located(e, tokens[0]) from e
-                except (ExpressionParserError, ArithmeticError, ValueError) as e:
-                    raise self._error(str(e), token=tokens[0]) from None
+                value = self._evaluate(tokens, values)
             else:
                 value = next_value
 
@@ -488,7 +500,13 @@ class CStyleParser(Parser):
             values[member_name] = value
             self._match(TokenType.COMMA)  # optional trailing comma
 
+        if not values:
+            raise self._error("expected at least one member")
         self._expect(TokenType.RBRACE)
+
+        if "__packed__" in self._parse_attributes():
+            # In C, this gives the enum the smallest type that fits its members
+            raise self._error("a packed enum is unsupported, use e.g. 'enum name : uint8' instead", token=start_token)
 
         factory = self.cs._make_flag if is_flag else self.cs._make_enum
         try:
@@ -512,6 +530,8 @@ class CStyleParser(Parser):
     def _parse_field_list(self) -> list[Field]:
         """Parse a list of fields inside a struct/union body until the closing brace."""
         fields: list[Field] = []
+        # The names of the fields, without a value because that isn't known until the structure is read
+        names: dict[str, None] = {}
 
         while not self._at(TokenType.RBRACE):
             if self._handle_preprocessor():
@@ -519,17 +539,34 @@ class CStyleParser(Parser):
             self._assert_not_eof()
 
             base_type = self._parse_type_spec()
+            type_attrs = self._parse_attributes()
 
-            # Handle the case where a semicolon follows immediately (e.g., anonymous struct/unions)
-            has_name = not self._at(TokenType.SEMICOLON)
-            if not has_name:
-                fields.append(Field(None, base_type, None))
+            # Handle the case where a semicolon follows immediately
+            has_name = True
+            if self._at(TokenType.SEMICOLON):
+                if issubclass(base_type, Structure):
+                    # Anonymous struct/union
+                    fields.append(Field(None, base_type, None))
+                    has_name = False
+                elif self._previous().type == TokenType.RBRACE:
+                    # Like in C, only defining an enum/flag doesn't add a field, e.g. `enum name { A };`
+                    has_name = False
 
             # Handle multiple fields declared in the same line, e.g., `int x, y, z;` or `struct { ... } a, b;`
             # Each name starts from the base type, e.g. b is a char * in `char *a, *b;`, not a char **
             while has_name:
-                type_, name, bits = self._parse_field_name(base_type)
+                start_token = self._current()
+                type_, name, bits = self._parse_field_name(base_type, names)
+                attrs = type_attrs | self._parse_attributes()
+
+                alignment = type_.__alignment__ or 1
+                if self.align and (
+                    attrs.get("__alignment__", 1) > alignment or ("__packed__" in attrs and alignment > 1)
+                ):
+                    raise self._error(f"changing the alignment of field {name!r} is unsupported", token=start_token)
+
                 fields.append(Field(name, type_, bits))
+                names[name] = None
 
                 has_name = self._match(TokenType.COMMA)
 
@@ -537,8 +574,13 @@ class CStyleParser(Parser):
 
         return fields
 
-    def _parse_field_name(self, base_type: type[BaseType]) -> tuple[type[BaseType], str, int | None]:
-        """Parses ``'*'* IDENTIFIER ('[' expr? ']')* (':' NUMBER)?``."""
+    def _parse_field_name(
+        self, base_type: type[BaseType], fields: dict[str, None] | None = None
+    ) -> tuple[type[BaseType], str, int | None]:
+        """Parses ``'*'* IDENTIFIER ('[' expr? ']')* (':' NUMBER)?``.
+
+        ``fields`` has the names of the fields before this one, which an array size can refer to.
+        """
         type_ = base_type
 
         # Pointer stars
@@ -549,21 +591,21 @@ class CStyleParser(Parser):
         name = self._expect_name(*IDENTIFIER_TYPES).value
 
         # Array dimensions
-        type_ = self._parse_array_dimensions(type_)
+        type_ = self._parse_array_dimensions(type_, fields)
 
         # Bitfield
         bits = None
         if self._match(TokenType.COLON):
             token = self._expect(TokenType.NUMBER)
             try:
-                bits = int(token.value, 0)
+                bits = parse_number(token.value)
             except ValueError:
                 # E.g. 1.5
                 raise self._error(f"expected an integer bit field width, got {token.value}", token=token) from None
 
         return type_, name.strip(), bits
 
-    def _parse_array_dimensions(self, base_type: type[BaseType]) -> type[BaseType]:
+    def _parse_array_dimensions(self, base_type: type[BaseType], fields: dict[str, None] | None) -> type[BaseType]:
         """Parse array dimensions following a field name, e.g., ``field[10][20]``."""
         start_token = self._current()
         dimensions: list[int | Expression] = []
@@ -576,7 +618,9 @@ class CStyleParser(Parser):
             if tokens:
                 try:
                     count = Expression(join_tokens(tokens))
-                    count = count.evaluate(self.cs)
+                    # A field takes precedence over a constant or type with the same name, e.g. n in
+                    # `#define n 3` and `struct { uint8 n; char d[n]; }`
+                    count = count.evaluate(self.cs, fields)
                 except UnknownIdentifierError:
                     # The size refers to a field, so it's evaluated when reading the structure
                     pass
@@ -600,7 +644,24 @@ class CStyleParser(Parser):
 
         return type_
 
+    def _evaluate(self, tokens: list[Token], context: dict[str, int] | None = None) -> int:
+        """Evaluate a constant expression."""
+        try:
+            return Expression(join_tokens(tokens)).evaluate(self.cs, context)
+        except ResolveError as e:
+            # E.g. sizeof of an unknown type
+            raise self._located(e, tokens[0]) from e
+        except (ExpressionParserError, ArithmeticError, ValueError) as e:
+            raise self._error(str(e), token=tokens[0]) from None
+
     # Type resolution
+
+    def _resolve(self, name: str, token: Token) -> type[BaseType]:
+        """Resolve a type name. The token is the one to show in an error."""
+        try:
+            return self.cs.resolve(name)
+        except ResolveError as e:
+            raise self._located(e, token) from e
 
     def _parse_type_spec(self) -> type[BaseType]:
         """Parse a type specifier, handling multi-word types like ``unsigned long long``.
@@ -630,6 +691,7 @@ class CStyleParser(Parser):
                 TokenType.COLON,
                 TokenType.COMMA,
                 TokenType.RBRACE,
+                TokenType.ATTRIBUTE,
             ):
                 # This identifier is followed by a field delimiter, it should be the field name,
                 # UNLESS the current parts don't form a valid type yet.
@@ -643,13 +705,10 @@ class CStyleParser(Parser):
                 # Field name starts with * (pointer). This identifier is the last type word, consume it and then stop.
                 parts.append(self._take().value)
                 break
-            elif next_after.type == TokenType.IDENTIFIER:
+            elif next_after.type in NAME_TYPES:
                 # More identifiers follow, consume this one as part of the type.
                 parts.append(self._take().value)
             else:
                 break
 
-        try:
-            return self.cs.resolve(" ".join(parts))
-        except ResolveError as e:
-            raise self._located(e, first) from e
+        return self._resolve(" ".join(parts), first)

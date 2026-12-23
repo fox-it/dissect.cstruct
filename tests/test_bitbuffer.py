@@ -20,7 +20,7 @@ def test_bitbuffer_read(cs: cstruct) -> None:
         bb = BitBuffer(BytesIO(b"\xff"), endian="<")
     assert bb.read(cs.uint8, 8) == 0b11111111
 
-    bb = BitBuffer(BytesIO(b"\xf0"), endian="<")
+    bb = BitBuffer(BytesIO(b"\xf0"), "<")
     assert bb.read(cs.uint8, 4) == 0b0000
     assert bb.read(cs.uint8, 4) == 0b1111
 

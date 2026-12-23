@@ -558,6 +558,53 @@ def test_structure_definition_expressions(cs: cstruct, compiled: bool) -> None:
     assert obj.data_3 == [255]
 
 
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "#define count 3",
+        "enum { count = 3 };",
+        "typedef uint8 count;",
+        "struct count { uint8 a; };",
+    ],
+)
+def test_structure_definition_field_precedence(cs: cstruct, compiled: bool, definition: str) -> None:
+    """Test that an array size uses the field before it, and not a constant or type with the same name."""
+    cdef = """
+    struct test {
+        uint8   count;
+        uint8   n;
+        char    a[count];
+        char    b[count * n];
+    };
+    """
+    cs.load(definition)
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    obj = cs.test(b"\x01\x02abc")
+    assert obj.a == b"a"
+    assert obj.b == b"bc"
+
+
+def test_structure_definition_constant_before_field(cs: cstruct, compiled: bool) -> None:
+    """Test that an array size uses a constant if the field with the same name comes after the array."""
+    cdef = """
+    #define count 3
+    struct test {
+        char    a[count];
+        uint8   count;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    obj = cs.test(b"abc\x01")
+    assert obj.a == b"abc"
+    assert obj.count == 1
+
+
 def test_structure_definition_sizes(cs: cstruct, compiled: bool) -> None:
     cdef = """
     struct static {
@@ -752,6 +799,39 @@ def test_structure_field_discard(cs: cstruct, compiled: bool) -> None:
     obj = cs.test(fh)
     assert (obj.a, obj.b, obj.c, obj.d) == (1, 3, 5, b"a")
     assert fh.tell() == 10
+
+
+def test_structure_field_discard_write(cs: cstruct, compiled: bool) -> None:
+    """Test that discarded fields of all kinds are written as null bytes, and the last one with its value."""
+    cdef = """
+    enum Color : uint8 { RED = 1 };
+    struct inner { uint8 x; uint8 y; };
+    struct dynamic { uint8 n; char data[n]; };
+
+    struct test {
+        uint8   _;
+        uint8   a;
+        uint16  _ : 4;
+        uint16  b : 12;
+        char    _[2];
+        wchar   _;
+        Color   _;
+        inner   _;
+        inner   _[2];
+        uint24  _;
+        dynamic c;
+        inner   _[1][1];
+        uint32  _;
+        uint8   d;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    obj = cs.test(b"\xff\x01\x2f\x00" + b"\xff" * 14 + b"\x01a" + b"\xff" * 2 + b"\x02\x03\x04\x05\x06")
+    assert (obj.a, obj.b, obj.c.data, obj._, obj.d) == (1, 2, b"a", 0x05040302, 6)
+    assert bytes(obj) == b"\x00\x01\x20" + b"\x00" * 15 + b"\x01a" + b"\x00" * 2 + b"\x02\x03\x04\x05\x06"
 
 
 def test_structure_field_duplicate(cs: cstruct) -> None:
@@ -1415,6 +1495,24 @@ def test_cdef_recursive(cs: cstruct) -> None:
     )
 
 
+def test_cdef_recursive_array_typedef(cs: cstruct) -> None:
+    """Test that the typedef of an array that a pointer refers to is part of the result, with its own types."""
+    cs.load("struct Inner { uint32 a; }; typedef Inner Pair[2]; struct Outer { Pair *pairs; };")
+
+    assert cs.Outer.cdef(recursive=True) == dedent(
+        """\
+        struct Inner {
+            uint32 a;
+        };
+
+        typedef Inner Pair[2];
+
+        struct Outer {
+            Pair *pairs;
+        };"""
+    )
+
+
 def test_cdef_recursive_self_reference(cs: cstruct) -> None:
     cs.load("struct Node { uint32 value; Node *next; };")
 
@@ -1936,17 +2034,43 @@ def test_structure_write_field_names(cs: cstruct, compiled: bool) -> None:
 
     assert verify_compiled(cs.test, compiled)
 
-    # Duplicate fields use the same attribute
+    # Only the value of the last of the duplicate fields is kept
     obj = cs.test(b"\x01\x02\x03\x04\x05\x06")
     assert (obj.self, obj.cls) == (5, 6)
-    assert bytes(obj) == b"\x01\x02\x04\x04\x05\x06"
+    assert bytes(obj) == b"\x01\x02\x00\x04\x05\x06"
 
     class Subclass(cs.test):
         pass
 
-    assert bytes(Subclass(b"\x01\x02\x03\x04\x05\x06")) == b"\x01\x02\x04\x04\x05\x06"
+    assert bytes(Subclass(b"\x01\x02\x03\x04\x05\x06")) == b"\x01\x02\x00\x04\x05\x06"
 
     assert bytes(cs.test(self=5, cls=6)) == b"\x00\x00\x00\x00\x05\x06"
+
+
+def test_structure_write_dynamic_duplicate_field(cs: cstruct, compiled: bool) -> None:
+    """Test that a dynamic field of which the value isn't kept raises an error, because its size isn't known."""
+    cs.load("struct test { uint8 n; uint8 _[n]; uint8 _; };", compiled=compiled)
+
+    with pytest.raises(WriteError, match=r"^Cannot write test\._: Expected a list, got uint8$"):
+        bytes(cs.test(b"\x02ab\x03"))
+
+
+@pytest.mark.parametrize(
+    ("packed", "aligned", "expected"),
+    [
+        (False, 1, ""),
+        (True, 1, " __attribute__((packed))"),
+        (False, 16, " __attribute__((aligned(16)))"),
+        (True, 4, " __attribute__((packed, aligned(4)))"),
+    ],
+)
+def test_cdef_attributes(cs: cstruct, packed: bool, aligned: int, expected: str) -> None:
+    """Test that the attributes of a structure are rendered, because its layout is different otherwise."""
+    cs.load("struct test { uint8 a; };")
+    cs.test.__packed__ = packed
+    cs.test.__alignment__ = aligned
+
+    assert cs.test.cdef() == f"struct test {{\n    uint8 a;\n}}{expected};"
 
 
 def test_structure_normalized_field_name(cs: cstruct, compiled: bool) -> None:

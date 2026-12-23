@@ -2,12 +2,8 @@ from __future__ import annotations
 
 import enum
 import re
-from typing import TYPE_CHECKING
 
 from dissect.cstruct.exception import LexerError
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 
 class TokenType(enum.Enum):
@@ -39,6 +35,7 @@ class TokenType(enum.Enum):
     TYPEDEF = "TYPEDEF"
     SIZEOF = "SIZEOF"
     OFFSETOF = "OFFSETOF"
+    ATTRIBUTE = "ATTRIBUTE"
 
     # Operators
     PLUS = "+"
@@ -90,6 +87,7 @@ _PP_KEYWORDS = {
     "include": TokenType.PP_INCLUDE,
 }
 PREPROCESSOR_TYPES = tuple(_PP_KEYWORDS.values())
+CONDITIONAL_TYPES = (TokenType.PP_IFDEF, TokenType.PP_IFNDEF, TokenType.PP_ELSE, TokenType.PP_ENDIF)
 
 _C_KEYWORDS = {
     "sizeof": TokenType.SIZEOF,
@@ -99,6 +97,7 @@ _C_KEYWORDS = {
     "enum": TokenType.ENUM,
     "flag": TokenType.FLAG,
     "typedef": TokenType.TYPEDEF,
+    "__attribute__": TokenType.ATTRIBUTE,
 }
 
 _SINGLE_CHARS = {
@@ -126,11 +125,31 @@ _SINGLE_CHARS = {
 
 # Like in C, a name can have letters of any language, e.g. café, so it matches every letter that str.isalpha() matches
 _RE_IDENTIFIER = re.compile(r"[^\W\d][\w.]*")
-_RE_WHITESPACE = re.compile(r"[ \t\r\n]+")
-_RE_DEFINE_LITERAL = re.compile(r"""(["'])(?:\\.|(?!\1)[^\\\n])*\1""")
+# Like a preprocessing number in C, it includes letters, e.g. of 0x10 and 1UL, but also of an enum member named 32BIT
+_RE_NUMBER = re.compile(r"[0-9][\w.]*")
+_RE_WHITESPACE = re.compile(r"[ \t\r\n\f\v]+")
+_RE_STRING = re.compile(r"""(["'])(?:\\.|(?!\1)[^\\\n])*\1""")
+_COMMENT = r"/\*(?:[^*]|\*(?!/))*\*/"
+# A conditional directive at the start of a line, or a comment or string, which can hold the text of one
+_RE_CONDITIONAL = re.compile(
+    rf"""
+    ^(?:[ \t\f\v]|{_COMMENT})*\#(?:[ \t\f\v]|{_COMMENT})*(?P<directive>if|ifdef|ifndef|elif|else|endif)\b
+    | {_COMMENT}
+    | (?P<unterminated>/\*)
+    | //.*
+    | (["'])(?:\\.|(?!\3)[^\\\n])*\3
+    """,
+    re.MULTILINE | re.VERBOSE,
+)
 
+# The names that a field can have, which are all words except __attribute__, because that can follow the type of a field
 # A tuple, so that an error lists them in the same order every time
-IDENTIFIER_TYPES = (TokenType.IDENTIFIER, *_C_KEYWORDS.values())
+IDENTIFIER_TYPES = (
+    TokenType.IDENTIFIER,
+    *(type_ for type_ in _C_KEYWORDS.values() if type_ != TokenType.ATTRIBUTE),
+)
+# The word flag starts a type like enum does, but it's not a keyword in C, so it can be a name everywhere else
+NAME_TYPES = (TokenType.IDENTIFIER, TokenType.FLAG)
 
 
 def tokenize(data: str) -> list[Token]:
@@ -141,9 +160,26 @@ def tokenize(data: str) -> list[Token]:
 def format_error_context(data: str, lineno: int, window: int = 1) -> str:
     """Format a snippet of the input data around a given line number for error messages."""
     start = max(0, lineno - window - 2)
-    context = data.splitlines()[start:lineno]
+    context = re.split(r"\r?\n", data)[start:lineno]
     no_len = len(str(lineno)) + 2
     return "\n".join(f"{start + i + 1:>{no_len}}: {line}" for i, line in enumerate(context))
+
+
+def parse_number(number: str) -> int:
+    """Return the value of a decimal, hexadecimal, octal or binary number in C, e.g. 8 for ``010`` and 1 for ``1UL``.
+
+    Raises:
+        ValueError: If it isn't an integer, e.g. ``1.5`` or ``32BIT``.
+    """
+    digits = number.rstrip("uUlL")
+    if digits.startswith("0") and digits.isdecimal():
+        digits = f"0o{digits}"
+    return int(digits, 0)
+
+
+def unescape(string: str) -> str:
+    """Replace the escape sequences in a string, and keep other characters, e.g. "é" stays "é"."""
+    return string.encode("latin-1", "backslashreplace").decode("unicode_escape")
 
 
 def join_tokens(tokens: list[Token]) -> str:
@@ -239,54 +275,21 @@ class Lexer:
         """Emit a token with the given type and value at the specified line and column."""
         self._tokens.append(Token(type, value, line, column))
 
-    def _read_conditional(
-        self, condition: str | Callable[[str], bool], *, or_eof: bool = True, invert: bool = False
-    ) -> str:
-        """Read while or until the current character matches the condition.
+    def _read_until(self, chars: str, *, or_eof: bool = True) -> str:
+        """Read until the current character is one of the given characters.
 
         Args:
-            condition: A function that returns ``True`` to stop.
+            chars: Characters to stop at.
             or_eof: If True, also stop if EOF is reached. If False, EOF will not stop the read and will raise an error.
-            invert: If True, invert the condition (i.e. read while it matches instead of until it matches).
         """
-        start = self._pos
-        while True:
-            if self.eof:
-                if not or_eof:
-                    self._assert_not_eof()
-                break
-
-            ch = self.data[self._pos]
-            if isinstance(condition, str):
-                if (ch in condition) != invert:
-                    break
-            else:
-                if condition(ch) != invert:
-                    break
-
-            self._pos += 1
-
         end = self._pos
-        self._pos = start
-        return self._take(end - start)
+        while end < len(self.data) and self.data[end] not in chars:
+            end += 1
 
-    def _read_until(self, condition: str | Callable[[str], bool], *, or_eof: bool = True) -> str:
-        """Read until the current character matches the condition.
-
-        Args:
-            condition: Characters to match, or a function that returns ``True`` to stop.
-            or_eof: If True, also stop if EOF is reached. If False, EOF will not stop the read and will raise an error.
-        """
-        return self._read_conditional(condition, or_eof=or_eof)
-
-    def _read_while(self, condition: str | Callable[[str], bool], *, or_eof: bool = True) -> str:
-        """Read while the current character matches the condition.
-
-        Args:
-            condition: Characters to match, or a function that returns ``True`` to continue.
-            or_eof: If True, also stop if EOF is reached. If False, EOF will not stop the read and will raise an error.
-        """
-        return self._read_conditional(condition, or_eof=or_eof, invert=True)
+        result = self._take(end - self._pos)
+        if not or_eof:
+            self._assert_not_eof()
+        return result
 
     def _skip_whitespace(self) -> None:
         """Skip whitespace characters."""
@@ -331,78 +334,19 @@ class Lexer:
             return self._take(match.end() - self._pos)
         return ""
 
-    def _read_number(self) -> str:
-        """Read a numeric literal, supporting decimal, hex (0x), octal (0, 0o), binary (0b), and C-style suffixes."""
-        start = self._pos
-        is_float = False
-
-        if self._current() == "0" and self._peek() in ("x", "X", "b", "B", "o", "O"):
-            self._expect("0")  # Consume leading 0
-            suffix = self._take().lower()
-
-            if suffix == "x" and not self._read_while("0123456789abcdefABCDEF"):
-                raise self._error("invalid hexadecimal literal")
-
-            if suffix == "b" and not self._read_while("01"):
-                raise self._error("invalid binary literal")
-
-            if suffix == "o" and not self._read_while("01234567"):
-                raise self._error("invalid octal literal")
-
-        else:
-            # Consume decimal/octal digits
-            self._read_while("0123456789")
-
-            # Decimal point for float literals
-            if self._peek(0) == ".":
-                is_float = True
-                self._take()
-                self._read_while("0123456789")
-
-        raw = self._get(start, self._pos)
-
-        if not is_float:
-            # Strip C-style suffixes (ULL, ull, ul, u, l, ll, etc.)
-            self._read_while("uUlL")
-
-        # Like a C preprocessing number, letters after the digits are part of it, e.g. 32BIT or 2LAYER, which only an
-        # enum member name can be
-        if self._read_while(lambda ch: ch.isalnum() or ch in "_."):
-            return self._get(start, self._pos)
-
-        # Convert octal: leading 0 without 0x/0b → insert 'o'
-        if not is_float and len(raw) > 1 and raw[0] == "0" and raw[1].lower() not in ("x", "b", "o"):
-            if raw[1] not in "01234567":
-                raise self._error("invalid octal literal")
-            raw = raw[0] + "o" + raw[1:]
-
-        return raw
-
     def _read_string(self) -> str:
-        """Read a quoted string."""
-        quote = self._expect('"', "'")  # Consume opening quote
-        start = self._pos
+        """Read a string or character constant, including its quotes. Like in C, it can't continue on the next line."""
+        if not (match := _RE_STRING.match(self.data, self._pos)):
+            raise self._error("unterminated string literal")
+        return self._take(match.end() - self._pos)
 
-        while not self.eof:
-            ch = self.data[self._pos]
-            if ch == "\\":
-                if self._pos + 1 < len(self.data):
-                    self._pos += 2
-                else:
-                    self._pos += 1
-                continue
-
-            if ch == quote:
-                break
-
-            self._pos += 1
-
-        end = self._pos
-        self._pos = start
-        result = self._take(end - start)
-        self._expect(quote)  # Consume closing quote
-
-        return result
+    def _read_character(self) -> str:
+        """Read a character constant as the number that it is in C, e.g. ``'A'`` is 65."""
+        literal = self._read_string()
+        try:
+            return str(ord(unescape(literal[1:-1])))
+        except (TypeError, UnicodeError):
+            raise self._error(f"invalid character constant {literal}") from None
 
     def _read_define_value(self) -> str:
         """Read the value of a ``#define`` up to the end of the line."""
@@ -413,16 +357,14 @@ class Lexer:
                 self._skip_comment()
                 value.append(" ")
             elif ch in ('"', "'"):
-                if not (match := _RE_DEFINE_LITERAL.match(self.data, self._pos)):
-                    raise self._error("unterminated string literal")
-                value.append(self._take(match.end() - self._pos))
+                value.append(self._read_string())
             else:
                 value.append(self._read_until("\n\"'/") or self._take())
 
         return "".join(value).strip()
 
-    def _read_preprocessor(self) -> None:
-        """Read a preprocessor directive starting with ``#``."""
+    def _read_preprocessor(self) -> TokenType:
+        """Read a preprocessor directive starting with ``#``, and return its type."""
         line = self._line
         col = self._column
         self._expect("#")  # Consume `#`
@@ -436,7 +378,7 @@ class Lexer:
             self._expect("]")  # Consume `]`
 
             self._emit(TokenType.PP_FLAGS, value, line, col)
-            return
+            return TokenType.PP_FLAGS
 
         # Read the keyword after #
         self._skip_whitespace_and_comments()
@@ -447,14 +389,14 @@ class Lexer:
 
         self._emit(token_type, keyword, line, col)
 
-        if token_type == TokenType.PP_DEFINE:
+        if token_type in (TokenType.PP_DEFINE, TokenType.PP_UNDEF, TokenType.PP_IFDEF, TokenType.PP_IFNDEF):
             self._skip_whitespace_and_comments()
 
             if not (name := self._read_identifier()):
-                raise self._error("expected identifier after '#define'", lineno=line)
+                raise self._error(f"expected identifier after '#{keyword}'", lineno=line)
             self._emit(TokenType.IDENTIFIER, name, line)
 
-            if value := self._read_define_value():
+            if token_type == TokenType.PP_DEFINE and (value := self._read_define_value()):
                 self._emit(TokenType.STRING, value, line)
 
         elif token_type == TokenType.PP_INCLUDE:
@@ -463,7 +405,7 @@ class Lexer:
 
             ch = self._current()
             if ch == '"' or ch == "'":
-                value = self._read_string()
+                value = self._read_string()[1:-1]
             elif ch == "<":
                 self._expect("<")  # Consume `<`
                 value = self._read_until(">", or_eof=False)
@@ -474,8 +416,43 @@ class Lexer:
 
             self._emit(TokenType.STRING, value, line)
 
+        return token_type
+
     def tokenize(self) -> list[Token]:
         """Tokenize the input data and return a list of tokens."""
+        while not self._tokens or self._tokens[-1].type != TokenType.EOF:
+            self.tokenize_branch()
+        return self._tokens
+
+    def skip_branch(self) -> None:
+        """Skip to the directive that ends the current branch of a conditional, e.g. ``#else``.
+
+        Like in C, a skipped branch can hold any text, so it isn't tokenized.
+        """
+        depth = 0
+        end = len(self.data)
+        for match in _RE_CONDITIONAL.finditer(self.data, self._pos):
+            if match["unterminated"]:
+                self._take(match.start() - self._pos)
+                raise self._error("unterminated comment")
+
+            directive = match["directive"]
+            if directive in ("if", "ifdef", "ifndef"):
+                depth += 1
+            elif directive and depth == 0:
+                end = match.start()
+                break
+            elif directive == "endif":
+                depth -= 1
+
+        self._take(end - self._pos)
+
+    def tokenize_branch(self) -> list[Token]:
+        """Tokenize up to and including the next conditional directive, or the end of the input.
+
+        The next branch can be skipped with :meth:`skip_branch` before this method is called again. All calls add to
+        the same list of tokens.
+        """
         while not self.eof:
             self._skip_whitespace_and_comments()
             if self.eof:
@@ -487,18 +464,23 @@ class Lexer:
 
             if ch == "#":
                 # C-style preprocessor directive
-                self._read_preprocessor()
+                if self._read_preprocessor() in CONDITIONAL_TYPES:
+                    return self._tokens
 
-            elif ch in ('"', "'"):
+            elif ch == '"':
                 self._emit(TokenType.STRING, self._read_string(), line, col)
+
+            elif ch == "'":
+                self._emit(TokenType.NUMBER, self._read_character(), line, col)
 
             elif ch in ("b", "B") and self._peek() in ("'", '"'):
                 # Binary string literal like `b"..."` or `b'...'`
                 self._take()  # Consume `b`
-                self._emit(TokenType.BYTES, f"b{self._read_string()!r}", line, col)
+                self._emit(TokenType.BYTES, f"b{self._read_string()}", line, col)
 
             elif ch in "0123456789":
-                self._emit(TokenType.NUMBER, self._read_number(), line, col)
+                match = _RE_NUMBER.match(self.data, self._pos)
+                self._emit(TokenType.NUMBER, self._take(match.end() - self._pos), line, col)
 
             elif ch.isalpha() or ch == "_":
                 ident = self._read_identifier()
@@ -512,9 +494,8 @@ class Lexer:
                 self._emit(TokenType.RSHIFT, self._take(2), line, col)
 
             elif ch == "-" and (
-                self._pos == 0
-                or self._tokens[-1].type
-                not in (TokenType.IDENTIFIER, TokenType.NUMBER, TokenType.RPAREN, TokenType.RBRACKET)
+                not self._tokens
+                or self._tokens[-1].type not in (*NAME_TYPES, TokenType.NUMBER, TokenType.RPAREN, TokenType.RBRACKET)
             ):
                 self._emit(TokenType.UNARY_MINUS, self._take(), line, col)
 
@@ -589,13 +570,13 @@ class TokenCursor:
         return self._take()
 
     def _collect_until(self, *terminators: TokenType) -> list[Token]:
-        """Collect tokens until one of the terminators is reached, tracking nesting."""
+        """Collect tokens until one of the terminators or a directive is reached, tracking nesting."""
         terminators_set = set(terminators)
         start = self._current()
         tokens: list[Token] = []
         depth = 0
 
-        while (token := self._current()).type != TokenType.EOF:
+        while (token := self._current()).type not in (TokenType.EOF, *PREPROCESSOR_TYPES):
             if depth == 0 and token.type in terminators_set:
                 break
 

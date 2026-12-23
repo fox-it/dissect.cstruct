@@ -36,7 +36,7 @@ from dissect.cstruct.types.packed import Packed
 from dissect.cstruct.types.pointer import Pointer
 from dissect.cstruct.types.void import Void
 from dissect.cstruct.types.wchar import Wchar
-from dissect.cstruct.util import ENDIANNESS_TO_BYTEORDER_MAP
+from dissect.cstruct.util import ENDIANNESS_TO_BYTEORDER_MAP, metaproperty
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Mapping
@@ -96,6 +96,7 @@ class StructureMetaType(MetaType):
 
     # Internal
     __align__: bool
+    __packed__ = False  # Whether the fields are not aligned, even if __align__ is set
     __anonymous__: bool
     __updating__ = False
     __compiled__ = False
@@ -104,11 +105,16 @@ class StructureMetaType(MetaType):
     def __new__(metacls, name: str, bases: tuple[type, ...], classdict: dict[str, Any], **kwargs) -> Self:  # type: ignore
         if (fields := classdict.pop("__members__", None)) is not None:
             metacls._update_fields(metacls, fields, align=classdict.get("__align__", False), classdict=classdict)
-        elif "__init__" in classdict or "__new__" in classdict:
-            # Read with type.__call__, so that the __init__ or __new__ of the subclass is called
-            classdict["__construct__"] = None
 
-        return super().__new__(metacls, name, bases, classdict, **kwargs)
+        cls = super().__new__(metacls, name, bases, classdict, **kwargs)
+        if fields is None and not any(
+            cls.__init__ is base.__init__ and cls.__new__ is base.__new__
+            for base in bases
+            if isinstance(base, StructureMetaType)
+        ):
+            # Read with type.__call__, so that the __init__ or __new__ of the subclass or another parent is called
+            cls.__construct__ = None
+        return cls
 
     def __call__(cls, /, *args, **kwargs) -> Self:  # type: ignore
         if len(args) == 1 and not kwargs:
@@ -143,6 +149,9 @@ class StructureMetaType(MetaType):
         field_names = []
         static_sizes = {}
         for field in fields:
+            if cls.__packed__:
+                field.alignment = 1
+
             if field._name in lookup and field._name != "_":
                 raise DefinitionError(f"Duplicate field name: {field._name}")
 
@@ -174,8 +183,9 @@ class StructureMetaType(MetaType):
         classdict["__bool__"] = _generate__bool__(field_names)
 
         if issubclass(cls, UnionMetaType) or isinstance(cls, UnionMetaType):
+            classdict["__write_field__"] = _write_field(raw_lookup.values())
+            classdict["__construct__"] = object.__new__
             classdict["__init__"] = _generate_union__init__(raw_lookup.values())
-            classdict["__write_field__"] = _write_field(fields)
             # Not a great way to do this but it works for now
             classdict["__eq__"] = Union.__eq__
         else:
@@ -187,9 +197,9 @@ class StructureMetaType(MetaType):
 
         # If we're calling this as a class method or a function on the metaclass
         if issubclass(cls, type):
-            size, alignment = cls._calculate_size_and_offsets(cls, fields, align)
+            size, alignment = cls._calculate_size_and_offsets(cls, fields, align, classdict.get("__alignment__") or 0)
         else:
-            size, alignment = cls._calculate_size_and_offsets(fields, align)
+            size, alignment = cls._calculate_size_and_offsets(fields, align, cls.__alignment__ or 0)
 
         classdict["__size__"] = size
         classdict["__alignment__"] = alignment
@@ -197,16 +207,16 @@ class StructureMetaType(MetaType):
 
         return classdict
 
-    def _calculate_size_and_offsets(cls, fields: list[Field], align: bool = False) -> tuple[int | None, int]:
+    def _calculate_size_and_offsets(cls, fields: list[Field], align: bool, alignment: int) -> tuple[int | None, int]:
         """Iterate all fields in this structure to calculate the field offsets and total structure size.
 
         If a structure has a dynamic field, further field offsets will be set to None and ``self.__dynamic__``
         will be set to ``True``.
+
+        ``alignment`` is the minimum alignment of the structure, e.g. 8 for ``__attribute__((aligned(8)))``.
         """
         # The current offset, set to None if we become dynamic
         offset = 0
-        # The current alignment for this structure
-        alignment = 0
 
         # The type of the current storage unit of bit fields
         bits_type = None
@@ -295,7 +305,7 @@ class StructureMetaType(MetaType):
             # A bit field that shares a storage unit is already aligned
             if cls.__align__ and field_offset is None and not (field.bits and field.bit_offset):
                 # Previous field was dynamically sized and we need to align
-                offset += -offset & (field.alignment - 1)
+                offset += (struct_start - offset) & (field.alignment - 1)
                 stream.seek(offset)
 
             if field.bits:
@@ -318,8 +328,8 @@ class StructureMetaType(MetaType):
                 sizes[field._name] = stream.tell() - offset
 
         if cls.__align__:
-            # Align the stream
-            stream.seek(-stream.tell() & (cls.__alignment__ - 1), io.SEEK_CUR)
+            # Add the tail padding
+            stream.seek((struct_start - stream.tell()) & (cls.__alignment__ - 1), io.SEEK_CUR)
 
         if (construct := cls.__construct__) is not None:
             # This bypasses the __init__ method
@@ -344,6 +354,7 @@ class StructureMetaType(MetaType):
         unit_type = None
         unit = 0
         struct_start = stream.tell()
+        lookup = cls.__lookup__
 
         for field in cls.__fields__:
             field_type = field.bits_type if field.bits else field.type
@@ -365,11 +376,11 @@ class StructureMetaType(MetaType):
             # A bit field that shares a storage unit is already aligned
             if cls.__align__ and field.offset is None and not shares_unit:
                 # Previous field was dynamically sized and we need to align
-                align_pad = -offset & (field.alignment - 1)
+                align_pad = (struct_start - offset) & (field.alignment - 1)
                 stream.write(b"\x00" * align_pad)
                 offset += align_pad
 
-            value = getattr(data, field._name)
+            value = getattr(data, field._name) if lookup[field._name] is field or field.type.__dynamic__ else None
             if value is None:
                 value = field_type.__default__()
 
@@ -395,8 +406,8 @@ class StructureMetaType(MetaType):
             _write_unit(stream, unit_type, unit, endian)
 
         if cls.__align__:
-            # Align the stream
-            stream.write(b"\x00" * (-stream.tell() & (cls.__alignment__ - 1)))
+            # Add the tail padding
+            stream.write(b"\x00" * ((struct_start - stream.tell()) & (cls.__alignment__ - 1)))
 
         return stream.tell() - struct_start
 
@@ -417,16 +428,17 @@ class StructureMetaType(MetaType):
             cls.__updating__ = False
 
     def commit(cls) -> None:
-        classdict = cls._update_fields(cls.__fields__, cls.__align__)
-
-        for key, value in classdict.items():
-            setattr(cls, key, value)
+        cls._set_attributes(cls._update_fields(cls.__fields__, cls.__align__))
 
         if cls.__compiled__:
             # If the previous class was compiled try to compile this too
             from dissect.cstruct import compiler
 
             compiler.compile_structure(cls)
+
+    def _set_attributes(cls, attrs: dict[str, Any]) -> None:
+        for key, value in attrs.items():
+            setattr(cls, key, value)
 
     def cdef(cls, *, recursive: bool = False) -> str:
         """Render this structure (or union) back to its C-style definition.
@@ -442,105 +454,66 @@ class StructureMetaType(MetaType):
             The C-style definition as a string.
         """
 
-        def _decompose(type_: MetaType) -> tuple[MetaType, int, list[int | Expression | None]]:
-            dimensions = []
-            while issubclass(type_, BaseArray):
-                dimensions.append(type_.__num_entries__)
-                type_ = type_.__type__
+        def _deps(type_: MetaType, seen: set[MetaType | str]) -> list[MetaType | str]:
+            base, _, dimensions = _decompose_type(type_)
 
-            stars = 0
-            while issubclass(type_, Pointer):
-                stars += 1
-                type_ = type_.__type__
-
-            return type_, stars, dimensions
-
-        def _deps(type_: StructureMetaType, seen: set[MetaType]) -> list[MetaType | str]:
             deps = []
-            for field in type_.__fields__:
-                base, _, dimensions = _decompose(field.type)
+            for dim in dimensions:
+                if isinstance(dim, Expression):
+                    for token in dim._tokens:
+                        if (
+                            token.type in IDENTIFIER_TYPES
+                            and token.value in cls.__cs__.consts
+                            and token.value not in seen
+                        ):
+                            deps.append(token.value)
+                            seen.add(token.value)
 
-                for dim in dimensions:
-                    if isinstance(dim, Expression):
-                        for token in dim._tokens:
-                            if (
-                                token.type in IDENTIFIER_TYPES
-                                and token.value in cls.__cs__.consts
-                                and token.value not in seen
-                            ):
-                                deps.append(token.value)
-                                seen.add(token.value)
+            if base in seen:
+                return deps
+            seen.add(base)
 
-                if isinstance(base, StructureMetaType) and base not in seen:
-                    if base.__anonymous__:
-                        # Anonymous structures are not emitted, but their dependencies are
-                        deps.extend(_deps(base, seen))
-                    else:
-                        seen.add(base)
-                        deps.extend(_deps(base, seen))
-                        deps.append(base)
+            if isinstance(base, StructureMetaType):
+                for field in base.__fields__:
+                    deps.extend(_deps(field.type, seen))
+            elif issubclass(base, BaseArray):
+                deps.extend(_deps(base, seen))
+            elif not isinstance(base, EnumMetaType):
+                return deps
 
-                elif isinstance(base, EnumMetaType) and base not in seen:
-                    seen.add(base)
-                    deps.append(base)
+            # Anonymous types are not emitted, but their dependencies are
+            if base is cls or not _is_anonymous(base):
+                deps.append(base)
 
             return deps
 
-        def _render_struct(type_: StructureMetaType, name: str) -> list[str]:
-            keyword = "union" if isinstance(type_, UnionMetaType) else "struct"
-            title = f"{keyword} {name}" if name else keyword
-
-            lines = [f"{title} {{"]
-            for field in type_.__fields__:
-                base, stars, dimensions = _decompose(field.type)
-
-                declarator = "*" * stars + (field.name or "") + "".join(f"[{dim or ''}]" for dim in dimensions)
-                if field.bits is not None:
-                    declarator = f"{declarator} : {field.bits}" if declarator else f": {field.bits}"
-
-                if isinstance(base, StructureMetaType) and base.__anonymous__:
-                    # Anonymous struct/union: inline the full definition
-                    lines.extend(f"    {line}" for line in _render_struct(base, ""))
-                    lines[-1] = f"{lines[-1]} {declarator};" if declarator else f"{lines[-1]};"
-                else:
-                    prefix = f"{base.__name__} " if declarator else base.__name__
-                    lines.append(f"    {prefix}{declarator};")
-
-            lines.append("}")
-            return lines
-
-        deps = _deps(cls, {cls}) if recursive else []
-        deps.append(cls)
-
         consts = []
         blocks = []
-        for type_ in deps:
+        for type_ in _deps(cls, set()) if recursive else [cls]:
             if isinstance(type_, str):
-                consts.append(f"#define {type_} {cls.__cs__.consts[type_]!r}")
-            elif isinstance(type_, EnumMetaType):
-                blocks.append(type_.cdef())
+                consts.append(_render_define(type_, cls.__cs__.consts[type_]))
             else:
-                blocks.append("\n".join(_render_struct(type_, type_.__name__)) + ";")
+                blocks.append(_render_definition(type_, _type_name(type_)))
 
         return ("\n".join(consts) + "\n\n" if consts else "") + ("\n\n".join(blocks) if blocks else "")
 
-    @property
+    @metaproperty
     def fields(cls) -> dict[str, Field]:
         """List of :class:`Field` objects for this structure."""
         warnings.warn(
             "The 'fields' property is deprecated, use '__members__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__members__
 
-    @property
+    @metaproperty
     def lookup(cls) -> dict[str, Field]:
         """Mapping of "raw" field names to :class:`Field` objects."""
         warnings.warn(
             "The 'lookup' property is deprecated, use '__lookup__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__lookup__
 
@@ -556,7 +529,10 @@ class Structure(BaseType, metaclass=StructureMetaType):
     __dynamic_sizes__: dict[str, int]
 
     __construct__: Callable[..., Self] | None = None
-    """Creates an instance from the values of all fields, without calling ``__init__``."""
+    """Creates an instance without calling ``__init__``, or ``None`` if a class has its own ``__init__`` or ``__new__``.
+
+    For a structure, the arguments are the values of all fields.
+    """
 
     def __len__(self) -> int:
         if self.__class__.__size__ is not None:
@@ -666,9 +642,8 @@ class UnionMetaType(StructureMetaType):
 
         return obj
 
-    def _calculate_size_and_offsets(cls, fields: list[Field], align: bool = False) -> tuple[int | None, int]:
+    def _calculate_size_and_offsets(cls, fields: list[Field], align: bool, alignment: int) -> tuple[int | None, int]:
         size = 0
-        alignment = 0
 
         for field in fields:
             if size is not None:
@@ -853,8 +828,9 @@ class Union(Structure, metaclass=UnionMetaType):
                     # Changing a nested field rebuilds the union from the top level field it's in
                     member = attr or field._name
                     object.__setattr__(value, field._name, UnionProxy(self, member, nested_value))
-                    # The value of a nested union is already a proxy, so continue with the value behind it
-                    if isinstance(nested_value, UnionProxy):
+                    # The value of a nested union is already a proxy for each union it's in, so continue with the value
+                    # behind them
+                    while isinstance(nested_value, UnionProxy):
                         nested_value = nested_value.__target__
                     _proxy_structure(nested_value, member)
 
@@ -982,6 +958,98 @@ def asjson(obj: Structure | UnionProxy, **kwargs) -> str:
     return json.dumps(asdict(obj), cls=JSONEncoder, **kwargs)
 
 
+def _decompose_type(type_: MetaType) -> tuple[MetaType, int, list[int | Expression | None]]:
+    """Return the base type, the amount of pointers and the array dimensions of the declaration of a type."""
+    dimensions = []
+    while issubclass(type_, BaseArray):
+        dimensions.append(type_.__num_entries__)
+        type_ = type_.__type__
+
+    stars = 0
+    while issubclass(type_, Pointer):
+        stars += 1
+        type_ = type_.__type__
+
+    return type_, stars, dimensions
+
+
+def _render_define(name: str, value: Any) -> str:
+    """Render a constant as a ``#define``."""
+    # The members of an anonymous enum are constants too, e.g. X of enum { X = 1 }; is 1
+    return f"#define {name} {value.value if isinstance(value, Enum) else value!r}"
+
+
+def _render_definition(type_: MetaType, name: str, known: set[MetaType] | None = None) -> str:
+    """Render the definition of a type with the given name, or a typedef if that's not the name of the type itself.
+
+    See :func:`_render_declaration` for ``known``.
+    """
+    if type_.__name__ == name:
+        return "\n".join(_render_body(type_, known)) + ";"
+    return f"typedef {_render_declaration(type_, name, known)};"
+
+
+def _render_body(type_: StructureMetaType | EnumMetaType, known: set[MetaType] | None) -> list[str]:
+    """Render a structure, union, enum or flag, without the semicolon."""
+    if known is not None:
+        known.add(type_)
+
+    if isinstance(type_, EnumMetaType):
+        return type_.cdef()[:-1].split("\n")
+
+    keyword = "union" if isinstance(type_, UnionMetaType) else "struct"
+    title = keyword if type_.__anonymous__ else f"{keyword} {type_.__name__}"
+
+    lines = [f"{title} {{"]
+    for field in type_.__fields__:
+        declaration = _render_declaration(field.type, field.name or "", known)
+        if field.bits is not None:
+            declaration = f"{declaration} : {field.bits}"
+        lines.extend(f"    {line}" for line in f"{declaration};".split("\n"))
+
+    attributes = ["packed"] if type_.__packed__ else []
+    if type_.__alignment__ > max((field.alignment for field in type_.__fields__), default=0):
+        attributes.append(f"aligned({type_.__alignment__})")
+
+    lines.append(f"}} __attribute__(({', '.join(attributes)}))" if attributes else "}")
+    return lines
+
+
+def _render_declaration(type_: MetaType, name: str, known: set[MetaType] | None) -> str:
+    """Render the declaration of a field or typedef, e.g. ``uint8 *name[4]``.
+
+    The full definition of a type is part of the declaration if the type is anonymous or not in ``known``, e.g.
+    ``struct inner { ... } name``. If ``known`` is ``None``, all types with a name are known.
+    """
+    base, stars, dimensions = _decompose_type(type_)
+
+    declarator = "*" * stars + name + "".join(f"[{'' if dim is None else dim}]" for dim in dimensions)
+
+    if isinstance(base, (StructureMetaType, EnumMetaType)) and (
+        _is_anonymous(base) or (known is not None and base not in known)
+    ):
+        result = "\n".join(_render_body(base, known))
+    else:
+        result = _type_name(base)
+
+    return f"{result} {declarator}" if declarator else result
+
+
+def _is_anonymous(type_: MetaType) -> bool:
+    """Return whether a type has no name in a definition, e.g. ``struct { ... } field;``."""
+    if issubclass(type_, BaseArray):
+        return _type_name(type_) == type_.__name__
+    return type_.__anonymous__ if isinstance(type_, StructureMetaType) else not type_.__name__
+
+
+def _type_name(type_: MetaType) -> str:
+    """Return the name of a type in a definition."""
+    if issubclass(type_, BaseArray):
+        # The type of a pointer to an array, which only has a name in C if there's a typedef, e.g. typedef uint8 K[4];
+        return next((name for name, other in type_.__cs__.types.items() if other is type_), type_.__name__)
+    return type_.__name__
+
+
 def attrsetter(path: str) -> Callable[[Any], Any]:
     path, _, attr = path.rpartition(".")
     path = path.split(".")
@@ -1000,7 +1068,15 @@ def _uses_generated_init(type_: type[Structure]) -> bool:
     The generated ``__init__`` is set together with ``__fields__``, so a subclass with only its own ``__init__``
     doesn't count.
     """
-    return "__fields__" in type_.__dict__ and type_.__new__ is object.__new__
+    return "__fields__" in type_.__dict__ and type_.__construct__ is not None and type_.__new__ is object.__new__
+
+
+def _is_discarded(type_: type[Structure], field: Field) -> bool:
+    """Return whether a field is written as null bytes, e.g. the first one of ``uint8 _; uint8 _;``.
+
+    A structure only keeps the value of the last field with a name. A dynamic field doesn't have a size to write.
+    """
+    return type_.__lookup__.get(field._name, field) is not field and not field.type.__dynamic__
 
 
 def _codegen(func: FunctionType) -> FunctionType:

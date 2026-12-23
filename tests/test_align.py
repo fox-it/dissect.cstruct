@@ -3,6 +3,9 @@ from __future__ import annotations
 from io import BytesIO
 from typing import TYPE_CHECKING
 
+import pytest
+
+from dissect.cstruct.exception import ParserError
 from tests.util import verify_compiled
 
 if TYPE_CHECKING:
@@ -421,7 +424,7 @@ def test_align_field_after_nested_struct(cs: cstruct, compiled: bool) -> None:
 
 
 def test_align_after_dynamic_field(cs: cstruct, compiled: bool) -> None:
-    """Test that fields after a dynamic field are aligned to the position in the stream."""
+    """Test that fields after a dynamic field are aligned to their offset in the structure."""
     cdef = """
     struct test {
         uint8  n;
@@ -435,7 +438,7 @@ def test_align_after_dynamic_field(cs: cstruct, compiled: bool) -> None:
 
     assert verify_compiled(cs.test, compiled)
 
-    # Fields after a dynamic field are aligned to the position in the stream, not relative to their preceding field
+    # Fields after a dynamic field are aligned to the start of the structure, not relative to their preceding field
     buf = b"\x01\xaa\xbb\x00\x01\x02\x03\x04\xcc\x00\x00\x00"
     obj = cs.test(buf)
     assert obj.b == 0xBB
@@ -444,8 +447,143 @@ def test_align_after_dynamic_field(cs: cstruct, compiled: bool) -> None:
     assert bytes(obj) == buf
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("struct packed", "__attribute__((packed))"),
+        ("struct __attribute__((packed)) packed", ""),
+        ("typedef struct __attribute__((packed))", "packed"),
+    ],
+)
+def test_align_packed(cs: cstruct, compiled: bool, before: str, after: str) -> None:
+    """Test that a packed structure isn't aligned, and can start at any offset in an aligned structure, like in C."""
+    cs.load(f"{before} {{ uint8 a; uint32 b; uint64 c; }} {after};", compiled=compiled, align=True)
+
+    cdef = """
+
+    struct test {
+        uint8   a;
+        packed  b;
+        uint32  c;
+        union {
+            uint8   a[5];
+            uint32  b;
+        } __attribute__((unused, __packed__)) d[2];
+    };
+    """
+    cs.load(cdef, compiled=compiled, align=True)
+
+    assert verify_compiled(cs.packed, compiled)
+    assert verify_compiled(cs.test, compiled)
+
+    for packed in (cs.packed, cs.copy().packed):
+        assert [field.offset for field in packed.__fields__] == [0, 1, 5]
+        assert packed.__size__ == 13
+        assert packed.__alignment__ == 1
+
+    assert [field.offset for field in cs.test.__fields__] == [0, 1, 16, 20]
+    assert cs.test.__size__ == 32
+    assert cs.test.__alignment__ == 4
+
+    buf = bytes(range(1, 33))
+    obj = cs.test(buf)
+    assert obj.b.b == 0x06050403
+    assert obj.c == 0x14131211
+    assert obj.d[1].b == 0x1D1C1B1A
+    # The 2 bytes of padding before c and at the end are written as null bytes
+    assert bytes(obj) == buf[:14] + bytes(2) + buf[16:30] + bytes(2)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "size", "alignment"),
+    [
+        ("struct __attribute__((aligned(16)))", "", 16, 16),
+        ("struct", "__attribute__((__aligned__(4 * 4), unused))", 16, 16),
+        # The largest alignment of the platform
+        ("struct", "__attribute__((aligned))", 16, 16),
+        # Not smaller than the alignment of the fields, unless the structure is packed
+        ("struct", "__attribute__((aligned(2)))", 8, 4),
+        ("struct", "__attribute__((packed, aligned(2)))", 6, 2),
+        # The last one counts
+        ("struct __attribute__((aligned(16)))", "__attribute__((aligned(8)))", 8, 8),
+        ("union", "__attribute__((aligned(16)))", 16, 16),
+    ],
+)
+def test_align_aligned(cs: cstruct, compiled: bool, before: str, after: str, size: int, alignment: int) -> None:
+    """Test that the alignment of a structure can be increased with an attribute, like in C."""
+    cdef = f"""
+    typedef {before} {{ uint8 a; uint32 b; }} {after} aligned;
+    struct test {{ uint8 a; aligned b; uint8 c; }};
+    """
+    cs.load(cdef, compiled=compiled, align=True)
+
+    assert verify_compiled(cs.test, compiled)
+
+    for instance in (cs, cs.copy()):
+        assert instance.aligned.__size__ == size
+        assert instance.aligned.__alignment__ == alignment
+        assert [field.offset for field in instance.test.__fields__] == [0, alignment, alignment + size]
+
+    buf = bytes(range(1, cs.test.__size__ + 1))
+    obj = cs.test(buf)
+    assert obj.b == cs.aligned(buf[alignment:])
+    assert obj.c == alignment + size + 1
+
+    # Nothing is aligned by default
+    cs = cs.__class__().load(cdef)
+    assert cs.aligned.__size__ == (4 if before == "union" else 5)
+
+
+@pytest.mark.parametrize(
+    ("cdef", "message"),
+    [
+        ("struct test { uint8 a; } __attribute__((aligned(3)));", "alignment 3 is not a power of two"),
+        ("struct test { uint8 a; } __attribute__((aligned(0)));", "alignment 0 is not a power of two"),
+        ("struct test { uint8 a; } __attribute__((aligned(N)));", "Unknown identifier: 'N'"),
+        ("typedef struct { uint8 a; } test __attribute__((aligned(4)));", "the name of a typedef cannot be aligned"),
+    ],
+)
+def test_align_aligned_invalid(cs: cstruct, cdef: str, message: str) -> None:
+    """Test that an invalid alignment is an error, but only if structures are aligned."""
+    with pytest.raises(ParserError) as exc_info:
+        cs.load(cdef, align=True)
+    assert str(exc_info.value).split("\n")[0] == f"line 1: {message}"
+
+    assert cs.load(cdef).test.__size__ == 1
+
+
+def test_align_field_attributes(cs: cstruct, compiled: bool) -> None:
+    """Test that a field or typedef can have attributes, but none that give it another alignment than its type."""
+    cdef = """
+    typedef uint64 __attribute__((aligned(8))) aligned_u64;
+
+    struct test {
+        uint8           a __attribute__((packed)), b __attribute__((unused));
+        uint64          c __attribute__((aligned(8)));
+        unsigned int __attribute__((aligned(4))) d[2] __attribute__((deprecated("use e")));
+        aligned_u64     e;
+    };
+    """
+    cs.load(cdef, compiled=compiled, align=True)
+
+    assert verify_compiled(cs.test, compiled)
+    assert [field.offset for field in cs.test.__fields__] == [0, 1, 8, 16, 24]
+    assert cs.test.__size__ == 32
+
+    for declaration, message in [
+        ("struct invalid { uint32 a, b __attribute__((aligned(8))); };", "changing the alignment of field 'b' is "),
+        ("struct invalid { uint32 a __attribute__((packed)); };", "changing the alignment of field 'a' is unsupported"),
+        ("typedef uint32 __attribute__((aligned(8))) invalid;", "the name of a typedef cannot be aligned"),
+    ]:
+        with pytest.raises(ParserError, match=f"^line 1: {message}"):
+            cs.load(declaration, align=True)
+
+        # Nothing is aligned by default, so it has no effect
+        cs.__class__().load(declaration)
+
+
 def test_align_stream_position(cs: cstruct, compiled: bool) -> None:
-    """Test that padding after a dynamic field or at the end of a structure follows the position in the stream."""
+    """Test that the padding of a structure doesn't depend on the position in the stream, like its size and offsets."""
     cdef = """
     struct test_static {
         uint8   a;
@@ -461,14 +599,15 @@ def test_align_stream_position(cs: cstruct, compiled: bool) -> None:
     };
 
     struct nested {
-        uint8   a;
-        uint32  b;
+        uint32  a;
+        uint8   b;
     };
 
     struct test_nested {
-        uint8   c;
-        nested  d;
-        uint64  e;
+        nested  a;
+        uint8   b;
+        nested  c[2];
+        uint64  d;
     };
     """
     cs.load(cdef, compiled=compiled, align=True)
@@ -477,20 +616,20 @@ def test_align_stream_position(cs: cstruct, compiled: bool) -> None:
     assert verify_compiled(cs.test_dynamic, compiled)
     assert verify_compiled(cs.test_nested, compiled)
 
-    # The padding between static fields depends on the structure, the padding at the end on the stream
-    fh = BytesIO(b"\xff")
-    fh.seek(1)
-    assert cs.test_static.write(fh, cs.test_static(a=1, b=2, c=3)) == 11
-    assert fh.getvalue() == b"\xff\x01\x00\x00\x00\x02\x00\x00\x00\x03\x00\x00"
+    for obj, size in [
+        (cs.test_static(a=1, b=2, c=3), 12),
+        (cs.test_dynamic(n=1, a=[2], b=3, c=4), 12),
+        (cs.test_nested(a=cs.nested(1, 2), b=3, c=[cs.nested(4, 5), cs.nested(6, 7)], d=8), 40),
+    ]:
+        type_ = obj.__class__
+        buf = bytes(obj)
+        assert len(buf) == size
 
-    # The padding after a dynamic field depends on the stream
-    fh = BytesIO(b"\xff")
-    fh.seek(1)
-    assert cs.test_dynamic.write(fh, cs.test_dynamic(n=1, a=[2], b=3, c=4)) == 11
-    assert fh.getvalue() == b"\xff\x01\x02\x00\x03\x00\x00\x00\x04\x00\x00\x00"
+        fh = BytesIO(b"\xff")
+        fh.seek(1)
+        assert type_[2].write(fh, [obj, obj]) == size * 2
+        assert fh.getvalue() == b"\xff" + buf + buf
 
-    # The padding at the end of a nested structure depends on the stream too
-    fh = BytesIO(b"\xff")
-    fh.seek(1)
-    assert cs.test_nested.write(fh, cs.test_nested(c=1, d=cs.nested(a=2, b=3), e=4)) == 31
-    assert fh.getvalue() == (b"\xff\x01\x00\x00\x00\x02\x00\x00\x00\x03\x00\x00\x00\x00\x00\x00\x00\x04" + bytes(14))
+        fh.seek(1)
+        assert type_[2].read(fh) == [obj, obj]
+        assert fh.tell() == size * 2 + 1

@@ -6,6 +6,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from typing import Literal
 
     from dissect.cstruct.cstruct import AllowedEndianness, Endianness
@@ -52,6 +53,20 @@ class classproperty:
 
     def __get__(self, obj: object | None, owner: type) -> Any:
         return self.fget(owner)
+
+
+class metaproperty:
+    """Property of a metaclass, which a class can replace with an attribute of its own.
+
+    A regular property prevents that, e.g. a class can't have a property or enum member named ``size`` if its metaclass
+    has a property with that name.
+    """
+
+    def __init__(self, fget: Callable[[Any], Any]) -> None:
+        self.fget = fget
+
+    def __get__(self, obj: type | None, owner: type) -> Any:
+        return self if obj is None else self.fget(obj)
 
 
 @lru_cache(1024)

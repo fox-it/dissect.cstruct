@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from dissect.cstruct.exception import DefinitionError, ExpressionParserError, UnknownIdentifierError
-from dissect.cstruct.lexer import IDENTIFIER_TYPES, Lexer, TokenCursor, TokenType, join_tokens
+from dissect.cstruct.lexer import IDENTIFIER_TYPES, NAME_TYPES, Lexer, TokenCursor, TokenType, join_tokens, parse_number
 from dissect.cstruct.util import offsetof, sizeof
 
 if TYPE_CHECKING:
@@ -12,8 +12,6 @@ if TYPE_CHECKING:
     from dissect.cstruct import cstruct
     from dissect.cstruct.lexer import Token
     from dissect.cstruct.types import BaseType
-
-_MISSING = object()
 
 BINARY_OPERATORS: dict[TokenType, Callable[[int, int], int]] = {
     TokenType.PIPE: lambda a, b: a | b,
@@ -106,21 +104,20 @@ FUNCTIONS: dict[TokenType, Callable[..., int]] = {
 
 def _identifier(cs: cstruct, context: dict[str, Any], ident: str) -> int:
     """Resolve an identifier to an integer value."""
-    obj = None
-    for i, part in enumerate(ident.split(".")):
-        if i == 0:
-            if part in context:
-                obj = context[part]
-            elif part in cs.consts:
-                obj = cs.consts[part]
-            elif part in cs.types:
-                obj = cs.types[part]
-            else:
-                raise UnknownIdentifierError(f"Unknown identifier: '{ident}'")
-        else:
-            obj = obj.get(part, _MISSING) if isinstance(obj, dict) else getattr(obj, part, _MISSING)
-            if obj is _MISSING:
-                raise UnknownIdentifierError(f"Unknown identifier: '{ident}'")
+    name, *attrs = ident.split(".")
+    if name in context:
+        obj = context[name]
+    elif name in cs.consts:
+        obj = cs.consts[name]
+    else:
+        obj = cs.types.get(name)
+
+    for attr in attrs:
+        obj = obj.get(attr) if isinstance(obj, dict) else getattr(obj, attr, None)
+
+    # A field is None in the context until the structure is read
+    if obj is None:
+        raise UnknownIdentifierError(f"Unknown identifier: '{ident}'")
 
     try:
         return int(obj)
@@ -222,12 +219,13 @@ class Expression(TokenCursor):
     def _error(self, msg: str, *, token: Token | None = None) -> ExpressionParserError:
         return ExpressionParserError(msg)
 
-    def evaluate(self, cs: cstruct, context: dict[str, int] | None = None) -> int:
+    def evaluate(self, cs: cstruct, context: dict[str, int | None] | None = None) -> int:
         """Evaluates an expression.
 
         Args:
             cs: The cstruct instance to evaluate against.
-            context: The context to evaluate against.
+            context: The values of fields or enum members by name, or ``None`` for a value that isn't known yet.
+                     They take precedence over constants and types with the same name.
         """
         return self._run(_Evaluator(cs, context or {}))
 
@@ -272,14 +270,17 @@ class Expression(TokenCursor):
     def _parse_type_name(self) -> tuple[str, int, list[Expression]]:
         """Parse a type name like the type of a field, e.g. ``struct header *[4]``."""
         # Types share a single namespace, so the kind of a type is optional
-        self._match(TokenType.STRUCT, TokenType.UNION, TokenType.ENUM, TokenType.FLAG)
+        kind = self._match(TokenType.STRUCT, TokenType.UNION, TokenType.ENUM, TokenType.FLAG)
+        if kind and kind.type == TokenType.FLAG and not self._at(*NAME_TYPES):
+            # A type named flag, e.g. sizeof(flag)
+            self._pos -= 1
 
-        if not self._at(TokenType.IDENTIFIER):
+        if not self._at(*NAME_TYPES):
             raise self._error(f"expected a type name, got {self._describe(self._current())}")
 
         # E.g. unsigned long long
         parts = []
-        while token := self._match(TokenType.IDENTIFIER):
+        while token := self._match(*NAME_TYPES):
             parts.append(token.value)
 
         pointers = 0
@@ -306,7 +307,7 @@ class Expression(TokenCursor):
             if token.type == TokenType.NUMBER:
                 self._take()
                 try:
-                    output.append((TokenType.NUMBER, int(token.value, 0)))
+                    output.append((TokenType.NUMBER, parse_number(token.value)))
                 except ValueError:
                     # E.g. 1.5f or 2LAYER
                     raise self._error(f"invalid number {token.value!r}") from None

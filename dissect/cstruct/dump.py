@@ -268,7 +268,7 @@ def _describe_fields(structure: Structure, start: int | None) -> list[dict[str, 
         elif is_union:
             offset = start
         elif structure.__align__ and offset is not None and not shares_bits:
-            offset += -offset & (field.alignment - 1)
+            offset += (start - offset) & (field.alignment - 1)
 
         # Of fields with a repeated name ("_"), a structure only keeps the value and size of the last one
         if structure.__class__.__lookup__[field._name] is field:
@@ -348,7 +348,7 @@ def _describe_value(
         if len(ends) == len(node["fields"]):
             end = max(ends, default=node["offset"])
             if isinstance(value, Structure) and value.__align__:
-                end += -end & (value.__alignment__ - 1)
+                end += (node["offset"] - end) & (value.__alignment__ - 1)
             node["size"] = end - node["offset"]
 
     return node
