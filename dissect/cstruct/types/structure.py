@@ -39,7 +39,7 @@ from dissect.cstruct.types.wchar import Wchar
 from dissect.cstruct.util import ENDIANNESS_TO_BYTEORDER_MAP
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator, Mapping
+    from collections.abc import Callable, Container, Generator, Iterator, Mapping
     from types import FunctionType
 
     from typing_extensions import Self
@@ -102,13 +102,27 @@ class StructureMetaType(MetaType):
     __updating__ = False
     __compiled__ = False
     __static_sizes__: dict[str, int]  # Cache of static sizes by field name
+    __generated__: dict[str, Any]  # The methods that are generated from the fields
+    __own_methods__: frozenset[str]  # Names of the methods that a class body defines, instead of the generated ones
 
     def __new__(metacls, name: str, bases: tuple[type, ...], classdict: dict[str, Any], **kwargs) -> Self:  # type: ignore
+        # A copy of a class has the own methods of the original
+        if (own := classdict.get("__own_methods__")) is None:
+            own = {name for name in ("__init__", "__eq__", "__hash__", "__bool__") if name in classdict}
+            if "__eq__" in own:
+                # Python makes a class with only an __eq__ unhashable
+                own.add("__hash__")
+            if "__init__" in own or "__new__" in classdict:
+                # Read with type.__call__, so that the __init__ or __new__ of the subclass is called
+                classdict["__construct__"] = None
+                own.add("__construct__")
+            own = classdict["__own_methods__"] = frozenset(own).union(
+                *(getattr(base, "__own_methods__", ()) for base in bases)
+            )
+
         if (fields := classdict.pop("__members__", None)) is not None:
-            metacls._update_fields(metacls, fields, align=classdict.get("__align__", False), classdict=classdict)
-        elif "__init__" in classdict or "__new__" in classdict:
-            # Read with type.__call__, so that the __init__ or __new__ of the subclass is called
-            classdict["__construct__"] = None
+            align = classdict.get("__align__", False)
+            classdict.update(metacls._update_fields(metacls, fields, align=align, own=own))
 
         return super().__new__(metacls, name, bases, classdict, **kwargs)
 
@@ -135,11 +149,9 @@ class StructureMetaType(MetaType):
             return value
         return super()._normalize(value)
 
-    def _update_fields(
-        cls, fields: list[Field], align: bool = False, classdict: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        classdict = classdict or {}
-
+    def _update_fields(cls, fields: list[Field], align: bool, own: Container[str]) -> dict[str, Any]:
+        """Return the attributes of a structure with the given fields, without the methods in ``own``."""
+        classdict = {}
         lookup = {}
         raw_lookup = {}
         field_names = []
@@ -173,19 +185,20 @@ class StructureMetaType(MetaType):
         classdict["__lookup__"] = raw_lookup
         classdict["__fields__"] = fields
         classdict["__static_sizes__"] = static_sizes
-        classdict["__bool__"] = _generate__bool__(field_names)
 
+        generated = {"__bool__": _generate__bool__(field_names), "__hash__": _generate__hash__(field_names)}
         if issubclass(cls, UnionMetaType) or isinstance(cls, UnionMetaType):
-            classdict["__init__"] = _generate_union__init__(raw_lookup.values())
             classdict["__write_field__"] = _write_field(fields)
+            generated["__init__"] = _generate_union__init__(raw_lookup.values())
             # Not a great way to do this but it works for now
-            classdict["__eq__"] = Union.__eq__
+            generated["__eq__"] = Union.__eq__
         else:
-            classdict["__init__"] = _generate_structure__init__(raw_lookup.values())
-            classdict["__construct__"] = _generate_structure__construct__(raw_lookup.keys())
-            classdict["__eq__"] = _generate__eq__(field_names)
+            generated["__init__"] = _generate_structure__init__(raw_lookup.values())
+            generated["__construct__"] = _generate_structure__construct__(raw_lookup.keys())
+            generated["__eq__"] = _generate__eq__(field_names)
 
-        classdict["__hash__"] = _generate__hash__(field_names)
+        classdict["__generated__"] = generated
+        classdict.update((name, method) for name, method in generated.items() if name not in own)
 
         # If we're calling this as a class method or a function on the metaclass
         if issubclass(cls, type):
@@ -419,7 +432,7 @@ class StructureMetaType(MetaType):
             cls.__updating__ = False
 
     def commit(cls) -> None:
-        classdict = cls._update_fields(cls.__fields__, cls.__align__)
+        classdict = cls._update_fields(cls.__fields__, align=cls.__align__, own=cls.__own_methods__)
 
         for key, value in classdict.items():
             setattr(cls, key, value)
@@ -755,6 +768,9 @@ class Union(Structure, metaclass=UnionMetaType):
     __buf__: bytes
     __endian__: Endianness
 
+    # The __eq__ below is the generated one of all unions
+    __own_methods__ = frozenset()
+
     def __eq__(self, other: object) -> bool:
         return self.__class__ is other.__class__ and bytes(self) == bytes(other)
 
@@ -1049,7 +1065,9 @@ def _uses_generated_init(type_: type[Structure]) -> bool:
     The generated ``__init__`` is set together with ``__fields__``, so a subclass with only its own ``__init__``
     doesn't count.
     """
-    return "__fields__" in type_.__dict__ and type_.__new__ is object.__new__
+    return (
+        "__fields__" in type_.__dict__ and "__init__" not in type_.__own_methods__ and type_.__new__ is object.__new__
+    )
 
 
 def _codegen(func: FunctionType) -> FunctionType:

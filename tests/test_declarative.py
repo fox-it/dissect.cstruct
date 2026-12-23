@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import cached_property
 from textwrap import dedent
 from typing import Annotated
 
@@ -200,6 +201,63 @@ def test_field_inheritance_duplicate(cs: cstruct) -> None:
     assert "DupChild" not in cs.types
 
 
+@pytest.mark.parametrize("base", [Struct, Union])
+def test_own_methods(cs: cstruct, base: type) -> None:
+    """Test that a structure keeps the methods that it defines or inherits, also in a copy and after adding a field, and
+    that they can call the generated ones.
+    """
+
+    class Own(base, cs=cs):
+        a: uint8
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.extra = "own"
+
+        def __eq__(self, other: object) -> bool:
+            return other == "own" if isinstance(other, str) else super().__eq__(other)
+
+        def __hash__(self) -> int:
+            return super().__hash__() + 1
+
+        def __bool__(self) -> bool:
+            return not super().__bool__()
+
+    class Child(Own):
+        pass
+
+    Child.add_field("b", cs.uint8)
+
+    copy = cs.copy()
+    for type_ in (Own, Child, copy.Own, copy.Child):
+        obj = type_(b"\x01\x01")
+        assert obj.extra == "own"
+        assert obj.a == 1
+        assert obj == type_(b"\x01\x01")
+        assert obj == "own"
+        assert obj != type_(b"\x02\x02")
+        assert not obj
+
+        assert type_(a=1).extra == "own"
+        assert type_(a=1).a == 1
+        assert type_()
+
+    assert hash(Own(a=1)) == hash(copy.Own(a=1)) == hash(1) + 1
+
+
+def test_own_eq_unhashable(cs: cstruct) -> None:
+    """Test that a structure with its own ``__eq__`` and no ``__hash__`` isn't hashable, like other Python classes."""
+
+    class Own(Struct, cs=cs):
+        a: uint8
+
+        def __eq__(self, other: object) -> bool:
+            return True
+
+    with pytest.raises(TypeError, match=r"^unhashable type: 'Own'$"):
+        hash(Own(a=1))
+
+
 def test_self_referential_pointer(cs: cstruct) -> None:
     class Node(Struct, cs=cs):
         data: uint32
@@ -217,6 +275,59 @@ def test_self_referential_pointer_string(cs: cstruct) -> None:
 
     assert issubclass(Node.__members__["next"].type, Pointer)
     assert Node.__members__["next"].type.__type__ is Node
+
+
+def test_copy_super(cs: cstruct) -> None:
+    """Test that all kinds of methods of a structure can use ``super()`` in a copy, and use the copy of its parent."""
+
+    class Base(Struct, cs=cs):
+        a: uint8
+
+        def method(self, *, suffix: str = "") -> str:
+            return f"base{suffix}"
+
+        @classmethod
+        def class_method(cls) -> type:
+            return __class__
+
+        @property
+        def prop(self) -> int:
+            return self.a
+
+    class Child(Base):
+        b: uint8
+
+        def method(self, *, suffix: str = "!") -> str:
+            """Docstring."""
+            return f"child {super().method(suffix=suffix)}"
+
+        @classmethod
+        def class_method(cls) -> tuple[type, type]:
+            return __class__, super().class_method()
+
+        @staticmethod
+        def static_method() -> type:
+            return __class__
+
+        @property
+        def prop(self) -> int:
+            return super().prop + self.b
+
+        @cached_property
+        def cached(self) -> int:
+            return super().prop
+
+    copy = cs.copy()
+    obj = copy.Child(b"\x01\x02")
+    assert obj.method() == "child base!"
+    assert copy.Child.method.__doc__ == "Docstring."
+    assert obj.class_method() == (copy.Child, copy.Base)
+    assert obj.static_method() is copy.Child
+    assert obj.prop == 3
+    assert obj.cached == 1
+
+    # The original is unchanged
+    assert Child.class_method() == (Child, Base)
 
 
 def test_copy(cs: cstruct) -> None:

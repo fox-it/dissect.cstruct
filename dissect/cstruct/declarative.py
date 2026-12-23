@@ -447,6 +447,20 @@ class _Declarative:
 
         def __init__(self, fh: bytes | memoryview | bytearray | BinaryIO | None = ..., /, **kwargs) -> None: ...
 
+    else:
+        # A structure can define these methods itself, and call the generated ones with super()
+        def __init__(self, /, *args, **kwargs):
+            self.__class__.__generated__["__init__"](self, *args, **kwargs)
+
+    def __eq__(self, other: object) -> bool:
+        return self.__class__.__generated__["__eq__"](self, other)
+
+    def __hash__(self) -> int:
+        return self.__class__.__generated__["__hash__"](self)
+
+    def __bool__(self) -> bool:
+        return self.__class__.__generated__["__bool__"](self)
+
 
 class Struct(_Declarative, _Structure):
     """Base class for declarative structures.

@@ -639,6 +639,27 @@ def test_copy(cs: cstruct, compiled: bool) -> None:
     assert obj.next == 2
 
 
+def test_copy_subclass(cs: cstruct) -> None:
+    """Test that a copy of a subclass of a structure keeps the methods of the subclass, which can use ``super()``."""
+    cs.load("struct base { uint16 a; };")
+
+    class Child(cs.base):
+        def __init__(self, a: int):
+            super().__init__(a + 1)
+            self.extra = a
+
+        def __repr__(self) -> str:
+            return f"child {super().__repr__()}"
+
+    cs.add_type("child", Child)
+
+    # A structure that is read gets the values of its fields
+    for type_ in (cs.child, cs.copy(endian=">").child):
+        for obj in (type_(1), type_(b"\x01\x01")):
+            assert obj.a == obj.extra + 1
+            assert repr(obj) == f"child <Child a={obj.a:#x}>"
+
+
 def test_copy_after_use(cs: cstruct) -> None:
     """Test that copying a cstruct instance works as expected, also after compilation."""
     cdef = """

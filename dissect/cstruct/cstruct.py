@@ -7,7 +7,7 @@ import struct
 import sys
 import types
 import warnings
-from functools import lru_cache
+from functools import cached_property, lru_cache, update_wrapper
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal, TypeVar, cast
 
@@ -275,7 +275,10 @@ class cstruct:
         bases = tuple(copies.get(base, base) for base in type_.__bases__)
 
         # The namespace of a class doesn't hold its qualified name, e.g. of a declarative structure in a function
-        attrs = {**vars(type_), "__qualname__": type_.__qualname__}
+        # Methods that use super() refer to their class with a cell, which is set to the copy once that exists
+        cell = types.CellType()
+        attrs = {name: _rebind_class(value, type_, cell) for name, value in vars(type_).items()}
+        attrs["__qualname__"] = type_.__qualname__
 
         # Register the copy before copying the types it refers to, so that a structure can point to itself
         if issubclass(type_, Structure):
@@ -288,6 +291,7 @@ class cstruct:
             alignment=type_.__alignment__,
             attrs=attrs,
         )
+        cell.cell_contents = new_type
 
         if issubclass(type_, (BaseArray, Pointer)):
             new_type.__type__ = self._copy_type(type_.__type__, copies)
@@ -829,6 +833,39 @@ _RESERVED_NAMES = frozenset(dir(cstruct)) | {
     "pointer",
     "_anonymous_count",
 }
+
+
+def _rebind_class(value: Any, cls: type, cell: types.CellType) -> Any:
+    """Return the attribute of a class for a copy of that class.
+
+    A method that uses ``super()`` has a ``__class__`` cell, which holds the class that defines it. Return a copy of
+    such a method with the given cell, and other values as they are.
+    """
+    if isinstance(value, (classmethod, staticmethod)):
+        return type(value)(_rebind_class(value.__func__, cls, cell))
+
+    if isinstance(value, property):
+        accessors = (_rebind_class(func, cls, cell) for func in (value.fget, value.fset, value.fdel))
+        return property(*accessors, value.__doc__)
+
+    if isinstance(value, cached_property):
+        return cached_property(_rebind_class(value.func, cls, cell))
+
+    if not isinstance(value, types.FunctionType) or "__class__" not in value.__code__.co_freevars:
+        return value
+
+    closure = list(value.__closure__)
+    index = value.__code__.co_freevars.index("__class__")
+    if closure[index].cell_contents is not cls:
+        # E.g. a method of another class that is assigned to an attribute
+        return value
+    closure[index] = cell
+
+    func = types.FunctionType(
+        value.__code__, value.__globals__, value.__name__, value.__defaults__, closure=tuple(closure)
+    )
+    func.__kwdefaults__ = value.__kwdefaults__
+    return update_wrapper(func, value)
 
 
 def ctypes(structure: type[Structure]) -> type[_ctypes.Structure]:
