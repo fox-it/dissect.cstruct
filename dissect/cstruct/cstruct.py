@@ -293,7 +293,7 @@ class cstruct:
 
         if issubclass(type_, Structure):
             new_type.__fields__ = [
-                Field(field.name, self._copy_type(field.type, copies), field.bits, field.offset)
+                Field(field.name, self._copy_type(field.type, copies), field.bits, field.defined_offset)
                 for field in type_.__fields__
             ]
             new_type.commit()

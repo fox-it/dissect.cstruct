@@ -138,6 +138,56 @@ def test_field_inheritance(cs: cstruct) -> None:
     assert obj.flags == 2
 
 
+def test_field_inheritance_multiple(cs: cstruct) -> None:
+    """Test that a structure with more than one parent has the fields of all its parents in order, with only the offsets
+    that are defined.
+    """
+
+    class First(Struct, cs=cs):
+        a: uint8
+        b: field(uint16, offset=2)
+
+    class Second(Struct, cs=cs):
+        c: uint8
+        d: uint8
+
+    class Child(First, Second):
+        e: uint8
+
+    assert [(name, field.offset) for name, field in Child.__members__.items()] == [
+        ("a", 0),
+        ("b", 2),
+        ("c", 4),
+        ("d", 5),
+        ("e", 6),
+    ]
+    assert Child.__size__ == 7
+
+    data = b"\x01\x00\x02\x00\x03\x04\x05"
+    obj = Child(data)
+    assert obj == Child(a=1, b=2, c=3, d=4, e=5)
+    assert bytes(obj) == data
+
+    # The structures of a copy can be subclassed in the same way
+    copy = cs.copy()
+
+    class CopyChild(copy.First, copy.Second):
+        pass
+
+    assert CopyChild.__size__ == 6
+
+    class Dynamic(Struct, cs=cs):
+        n: uint8
+        data: char["n"]
+
+    class DynamicChild(Dynamic, Second):
+        pass
+
+    obj = DynamicChild(b"\x02ab\x03\x04")
+    assert obj.c == 3
+    assert obj.d == 4
+
+
 def test_field_inheritance_duplicate(cs: cstruct) -> None:
     class DupBase(Struct, cs=cs):
         a: uint32

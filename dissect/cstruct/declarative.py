@@ -414,7 +414,7 @@ class _Declarative:
         }
 
         fields = [
-            Field(inherited.name, inherited.type, inherited.bits, inherited.offset)
+            Field(inherited.name, inherited.type, inherited.bits, inherited.defined_offset)
             for base in cls.__bases__
             for inherited in getattr(base, "__fields__", [])
         ]
