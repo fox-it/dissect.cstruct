@@ -441,6 +441,14 @@ class CStyleParser(Parser):
 
         is_flag = start_token.type == TokenType.FLAG
 
+        if is_flag and (
+            self._at(TokenType.STAR)
+            or self._peek().type in (TokenType.SEMICOLON, TokenType.COMMA, TokenType.LBRACKET)
+            or (self._peek().type == TokenType.COLON and self._peek(2).type == TokenType.NUMBER)
+        ):
+            # Only the name of a field follows, so this is a type that is named flag, e.g. `typedef int flag;`
+            return self._resolve(start_token.value, start_token)
+
         name = None
         if self._at(*NAME_TYPES):
             name = self._expect_name(*NAME_TYPES).value

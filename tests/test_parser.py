@@ -536,6 +536,42 @@ def test_flag_name(cs: cstruct) -> None:
     assert cs.test.__members__["c"].type.__size__ == 8
 
 
+def test_flag_type_name(cs: cstruct) -> None:
+    """Test that a type can be named ``flag``, like in f2c.h, next to flags that are defined with the keyword."""
+    cdef = """
+    typedef uint16 flag;
+    typedef flag flag_t;
+    flag perms : uint8 { READ };
+
+    struct test {
+        flag a;
+        flag b[sizeof(flag)];
+        flag c : 4;
+        flag *d;
+        flag e, f;
+        flag perms g;
+        flag perms *h;
+    };
+    """
+    cs.load(cdef)
+
+    assert cs.flag_t is cs.uint16
+    assert [field.type.__name__ for field in cs.test.__fields__] == [
+        "uint16",
+        "uint16[2]",
+        "uint16",
+        "uint16*",
+        "uint16",
+        "uint16",
+        "perms",
+        "perms*",
+    ]
+    assert cs.test.__members__["c"].bits == 4
+
+    with pytest.raises(ResolveError, match="line 1: Unknown type flag"):
+        CStyleParser(cs.__class__()).parse("struct test { flag a; };")
+
+
 def test_undef(cs: cstruct) -> None:
     cdef = """
     #define MY_CONST 42
