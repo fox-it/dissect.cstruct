@@ -156,6 +156,11 @@ def format_error_context(data: str, lineno: int, window: int = 1) -> str:
     return "\n".join(f"{start + i + 1:>{no_len}}: {line}" for i, line in enumerate(context))
 
 
+def unescape(string: str) -> str:
+    """Replace the escape sequences in a string, and keep other characters, e.g. "é" stays "é"."""
+    return string.encode("latin-1", "backslashreplace").decode("unicode_escape")
+
+
 def join_tokens(tokens: list[Token]) -> str:
     """Join the values of the tokens with spaces, e.g. to evaluate them as an expression."""
     return " ".join(token.value for token in tokens)

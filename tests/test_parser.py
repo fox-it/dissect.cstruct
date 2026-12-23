@@ -1032,6 +1032,20 @@ def test_error_context(cs: cstruct) -> None:
 
 
 @pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (r'"C:\Users"', r"truncated \UXXXXXXXX escape"),
+        (r'b"\u1234"', "ordinal not in range(256)"),
+    ],
+)
+def test_define_invalid_escape(cs: cstruct, value: str, message: str) -> None:
+    """Test that an invalid escape sequence in a string is an error at its line."""
+    with pytest.raises(ParserError) as exc_info:
+        cs.load(f"#define A 1\n#define B {value}")
+    assert str(exc_info.value) == f"line 2: invalid string {value}: {message}\n  1: #define A 1\n  2: #define B {value}"
+
+
+@pytest.mark.parametrize(
     ("value", "expected"),
     [
         # A comment is replaced by a space, after which the value continues

@@ -22,6 +22,7 @@ from dissect.cstruct.lexer import (
     TokenType,
     format_error_context,
     join_tokens,
+    unescape,
 )
 from dissect.cstruct.types import BaseArray, BaseType, Enum, Field, Flag, Structure
 
@@ -205,12 +206,15 @@ class CStyleParser(Parser):
                 while pos < len(value) and (match := _RE_DEFINE_STRING.match(value, pos)):
                     is_bytes, _, string, name = match.groups()
                     if name is None:
-                        # Flatten escape sequences, and keep other characters, e.g. "é" stays "é"
-                        if is_bytes:
-                            # E.g. b"é" is b"\xc3\xa9", the UTF-8 of é, like in C
-                            strings.append(string.encode().decode("unicode_escape").encode("latin-1"))
-                        else:
-                            strings.append(string.encode("latin-1", "backslashreplace").decode("unicode_escape"))
+                        try:
+                            if is_bytes:
+                                # E.g. b"é" is b"\xc3\xa9", the UTF-8 of é, like in C
+                                strings.append(string.encode().decode("unicode_escape").encode("latin-1"))
+                            else:
+                                strings.append(unescape(string))
+                        except UnicodeError as e:
+                            # E.g. "C:\Users"
+                            raise self._error(f"invalid string {value}: {e.reason}", token=token) from None
                     elif isinstance(constant := self.cs.consts.get(name), (str, bytes)):
                         strings.append(constant)
                     else:
