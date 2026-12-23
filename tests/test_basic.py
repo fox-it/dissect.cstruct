@@ -639,6 +639,25 @@ def test_copy(cs: cstruct, compiled: bool) -> None:
     assert obj.next == 2
 
 
+def test_subclass_mixin(cs: cstruct, compiled: bool) -> None:
+    """Test that the ``__init__`` of a class that isn't a structure is also called when a structure is read."""
+    cs.load("struct base { uint8 a; };", compiled=compiled)
+
+    class Mixin:
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.extra = self.a + 1
+
+    class Child(Mixin, cs.base):
+        pass
+
+    class Other(cs.base, Mixin):
+        pass
+
+    assert Child(a=1).extra == Child(b"\x01").extra == 2
+    assert not hasattr(Other(b"\x01"), "extra")
+
+
 def test_copy_subclass(cs: cstruct) -> None:
     """Test that a copy of a subclass of a structure keeps the methods of the subclass, which can use ``super()``."""
     cs.load("struct base { uint16 a; };")

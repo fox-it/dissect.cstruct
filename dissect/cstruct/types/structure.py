@@ -110,11 +110,17 @@ class StructureMetaType(MetaType):
     def __new__(metacls, name: str, bases: tuple[type, ...], classdict: dict[str, Any], **kwargs) -> Self:  # type: ignore
         if (fields := classdict.pop("__members__", None)) is not None:
             metacls._update_fields(metacls, fields, align=classdict.get("__align__", False), classdict=classdict)
-        elif "__init__" in classdict or "__new__" in classdict:
-            # Read with type.__call__, so that the __init__ or __new__ of the subclass is called
-            classdict["__construct__"] = None
+            return super().__new__(metacls, name, bases, classdict, **kwargs)
 
-        return super().__new__(metacls, name, bases, classdict, **kwargs)
+        cls = super().__new__(metacls, name, bases, classdict, **kwargs)
+        if not any(
+            cls.__init__ is base.__init__ and cls.__new__ is base.__new__
+            for base in bases
+            if isinstance(base, StructureMetaType)
+        ):
+            # Read with type.__call__, so that the __init__ or __new__ of the subclass or another parent is called
+            cls.__construct__ = None
+        return cls
 
     def __call__(cls, /, *args, **kwargs) -> Self:  # type: ignore
         if len(args) == 1 and not kwargs:
