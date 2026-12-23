@@ -96,7 +96,8 @@ class StructureMetaType(MetaType):
 
     # Internal
     __align__: bool
-    __packed__ = False  # Whether this structure can start at any offset in an aligned structure
+    __packed__ = False  # Whether the fields are not aligned, even if __align__ is set
+    __aligned__ = 0  # The minimum alignment
     __anonymous__: bool
     __updating__ = False
     __compiled__ = False
@@ -144,6 +145,9 @@ class StructureMetaType(MetaType):
         field_names = []
         static_sizes = {}
         for field in fields:
+            if cls.__packed__:
+                field.alignment = 1
+
             if field._name in lookup and field._name != "_":
                 raise DefinitionError(f"Duplicate field name: {field._name}")
 
@@ -193,7 +197,7 @@ class StructureMetaType(MetaType):
             size, alignment = cls._calculate_size_and_offsets(fields, align)
 
         classdict["__size__"] = size
-        classdict["__alignment__"] = 1 if cls.__packed__ else alignment
+        classdict["__alignment__"] = alignment
         classdict["__dynamic__"] = size is None
 
         return classdict
@@ -207,7 +211,7 @@ class StructureMetaType(MetaType):
         # The current offset, set to None if we become dynamic
         offset = 0
         # The current alignment for this structure
-        alignment = 0
+        alignment = cls.__aligned__
 
         # The type of the current storage unit of bit fields
         bits_type = None
@@ -669,7 +673,7 @@ class UnionMetaType(StructureMetaType):
 
     def _calculate_size_and_offsets(cls, fields: list[Field], align: bool = False) -> tuple[int | None, int]:
         size = 0
-        alignment = 0
+        alignment = cls.__aligned__
 
         for field in fields:
             if size is not None:

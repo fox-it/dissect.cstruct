@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from dissect.cstruct.exception import ParserError
 from tests.util import verify_compiled
 
 if TYPE_CHECKING:
@@ -491,6 +492,64 @@ def test_align_packed(cs: cstruct, compiled: bool, before: str, after: str) -> N
     assert obj.d[1].b == 0x1D1C1B1A
     # The 2 bytes of padding before c and at the end are written as null bytes
     assert bytes(obj) == buf[:14] + bytes(2) + buf[16:30] + bytes(2)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "size", "alignment"),
+    [
+        ("struct __attribute__((aligned(16)))", "", 16, 16),
+        ("struct", "__attribute__((__aligned__(4 * 4), unused))", 16, 16),
+        # The largest alignment of the platform
+        ("struct", "__attribute__((aligned))", 16, 16),
+        # Not smaller than the alignment of the fields, unless the structure is packed
+        ("struct", "__attribute__((aligned(2)))", 8, 4),
+        ("struct", "__attribute__((packed, aligned(2)))", 6, 2),
+        # The last one counts
+        ("struct __attribute__((aligned(16)))", "__attribute__((aligned(8)))", 8, 8),
+        ("union", "__attribute__((aligned(16)))", 16, 16),
+    ],
+)
+def test_align_aligned(cs: cstruct, compiled: bool, before: str, after: str, size: int, alignment: int) -> None:
+    """Test that the alignment of a structure can be increased with an attribute, like in C."""
+    cdef = f"""
+    typedef {before} {{ uint8 a; uint32 b; }} {after} aligned;
+    struct test {{ uint8 a; aligned b; uint8 c; }};
+    """
+    cs.load(cdef, compiled=compiled, align=True)
+
+    assert verify_compiled(cs.test, compiled)
+
+    for instance in (cs, cs.copy()):
+        assert instance.aligned.__size__ == size
+        assert instance.aligned.__alignment__ == alignment
+        assert [field.offset for field in instance.test.__fields__] == [0, alignment, alignment + size]
+
+    buf = bytes(range(1, cs.test.__size__ + 1))
+    obj = cs.test(buf)
+    assert obj.b == cs.aligned(buf[alignment:])
+    assert obj.c == alignment + size + 1
+
+    # Nothing is aligned by default
+    cs = cs.__class__().load(cdef)
+    assert cs.aligned.__size__ == (4 if before == "union" else 5)
+
+
+@pytest.mark.parametrize(
+    ("cdef", "message"),
+    [
+        ("struct test { uint8 a; } __attribute__((aligned(3)));", "alignment 3 is not a power of two"),
+        ("struct test { uint8 a; } __attribute__((aligned(0)));", "alignment 0 is not a power of two"),
+        ("struct test { uint8 a; } __attribute__((aligned(N)));", "Unknown identifier: 'N'"),
+        ("typedef struct { uint8 a; } test __attribute__((aligned(4)));", "the name of a typedef cannot be aligned"),
+    ],
+)
+def test_align_aligned_invalid(cs: cstruct, cdef: str, message: str) -> None:
+    """Test that an invalid alignment is an error, but only if structures are aligned."""
+    with pytest.raises(ParserError) as exc_info:
+        cs.load(cdef, align=True)
+    assert str(exc_info.value).split("\n")[0] == f"line 1: {message}"
+
+    assert cs.load(cdef).test.__size__ == 1
 
 
 def test_align_stream_position(cs: cstruct, compiled: bool) -> None:

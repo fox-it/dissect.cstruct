@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from dissect.cstruct import compiler
 from dissect.cstruct.exception import (
@@ -320,7 +320,9 @@ class CStyleParser(Parser):
             except DefinitionError as e:
                 raise self._located(e, start_token) from e
 
-            self._parse_attributes()
+            if "__aligned__" in self._parse_attributes():
+                # In C, this aligns the type but doesn't change its size
+                raise self._error("the name of a typedef cannot be aligned", token=start_token)
             if not self._match(TokenType.COMMA):
                 break
 
@@ -334,7 +336,7 @@ class CStyleParser(Parser):
         """
         start_token = self._expect(TokenType.STRUCT, TokenType.UNION)
         # Attributes can be before the name or after the body
-        is_packed = self._parse_attributes()
+        attrs = self._parse_attributes()
 
         is_union = start_token.type == TokenType.UNION
         factory = self.cs._make_union if is_union else self.cs._make_struct
@@ -368,7 +370,7 @@ class CStyleParser(Parser):
             self._expect(TokenType.LBRACE)
             fields = self._parse_field_list()
             self._expect(TokenType.RBRACE)
-            is_packed |= self._parse_attributes()
+            attrs.update(self._parse_attributes())
 
             # The fields are checked when the type is built from all of them, e.g. for a duplicate name
             try:
@@ -380,9 +382,8 @@ class CStyleParser(Parser):
                     if self.compiled and "nocompile" not in self._flags:
                         type = compiler.compile_structure(type)
 
-                if is_packed:
-                    type.__align__ = False
-                    type.__packed__ = True
+                for attr, value in attrs.items():
+                    setattr(type, attr, value)
 
                 type.__fields__.extend(fields)
                 type.commit()
@@ -398,16 +399,40 @@ class CStyleParser(Parser):
         self._flags.clear()
         return type
 
-    def _parse_attributes(self) -> bool:
-        """Parse attributes, e.g. ``__attribute__((packed))``. Return whether one is ``packed``, and ignore others."""
-        is_packed = False
+    def _parse_attributes(self) -> dict[str, Any]:
+        """Parse the attributes of a structure, e.g. ``__attribute__((packed, aligned(8)))``.
+
+        Returns the attributes to set on the structure class. Other attributes, e.g. ``unused``, are ignored.
+        """
+        attrs = {}
         while self._current().value == "__attribute__":
             self._take()
             self._expect(TokenType.LPAREN)
-            tokens = self._collect_until(TokenType.RPAREN)
+            self._expect(TokenType.LPAREN)
+
+            while not self._match(TokenType.RPAREN):
+                token = self._expect(TokenType.IDENTIFIER)
+                tokens = []
+                if self._match(TokenType.LPAREN):
+                    tokens = self._collect_until(TokenType.RPAREN)
+                    self._expect(TokenType.RPAREN)
+
+                # The names can have underscores around them, e.g. __packed__
+                name = token.value.strip("_")
+                if name == "packed":
+                    attrs["__packed__"] = True
+                elif name == "aligned" and self.align:
+                    # Without a value it's the largest alignment of the platform, which is 16 on most
+                    alignment = self._evaluate(tokens) if tokens else 16
+                    if alignment <= 0 or alignment & (alignment - 1):
+                        raise self._error(f"alignment {alignment} is not a power of two", token=token)
+                    attrs["__aligned__"] = alignment
+
+                self._match(TokenType.COMMA)
+
             self._expect(TokenType.RPAREN)
-            is_packed |= any(token.value in ("packed", "__packed__") for token in tokens)
-        return is_packed
+
+        return attrs
 
     def _at_enum_or_flag(self) -> bool:
         """Return whether the current token starts an enum or flag definition or reference."""
@@ -468,13 +493,7 @@ class CStyleParser(Parser):
                 if not (tokens := self._collect_until(TokenType.COMMA, TokenType.RBRACE)):
                     raise self._error("expected an expression")
 
-                try:
-                    value = Expression(join_tokens(tokens)).evaluate(self.cs, values)
-                except ResolveError as e:
-                    # E.g. sizeof of an unknown type
-                    raise self._located(e, tokens[0]) from e
-                except (ExpressionParserError, ArithmeticError, ValueError) as e:
-                    raise self._error(str(e), token=tokens[0]) from None
+                value = self._evaluate(tokens, values)
             else:
                 value = next_value
 
@@ -614,6 +633,16 @@ class CStyleParser(Parser):
                 raise self._located(e, start_token) from e
 
         return type_
+
+    def _evaluate(self, tokens: list[Token], context: dict[str, int] | None = None) -> int:
+        """Evaluate a constant expression."""
+        try:
+            return Expression(join_tokens(tokens)).evaluate(self.cs, context)
+        except ResolveError as e:
+            # E.g. sizeof of an unknown type
+            raise self._located(e, tokens[0]) from e
+        except (ExpressionParserError, ArithmeticError, ValueError) as e:
+            raise self._error(str(e), token=tokens[0]) from None
 
     # Type resolution
 
