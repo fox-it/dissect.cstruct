@@ -395,6 +395,10 @@ class _Declarative:
     def __init_subclass__(cls, *, cs: cstruct | None = None, align: bool | None = None, **kwargs):
         super().__init_subclass__(**kwargs)
 
+        # super() finds the methods of the parents, and the ones that are generated only know the fields of the parent
+        for base in cls.__mro__[1:]:
+            _remove_generated(base)
+
         if "__fields__" in vars(cls):
             # Created by cstruct with its fields, e.g. a copy made by cstruct.copy()
             return
@@ -447,12 +451,21 @@ class _Declarative:
     def _set_attributes(cls, attrs: dict[str, Any]) -> None:
         # A class or its parents can define these methods too, so don't replace them. The methods below, which are the
         # last ones that super() finds, call the generated ones.
+        _remove_generated(cls)
         cls.__generated__ = {name: attrs.pop(name) for name in ("__init__", "__eq__", "__hash__", "__bool__")}
 
         if cls.__init__ is not _Declarative.__init__ or cls.__new__ is not object.__new__:
             # Read with type.__call__, so that the __init__ or __new__ of the class is called
             cls.__custom_init__ = True
             attrs["__construct__"] = None
+
+        if not cls.__subclasses__():
+            # Calling the generated methods directly is faster, and super() can't find them without a subclass
+            attrs.update(
+                (name, method)
+                for name, method in cls.__generated__.items()
+                if getattr(cls, name) is getattr(_Declarative, name)
+            )
 
         StructureMetaType._set_attributes(cls, attrs)
 
@@ -473,6 +486,13 @@ class _Declarative:
 
     def __bool__(self) -> bool:
         return self.__class__.__generated__["__bool__"](self)
+
+
+def _remove_generated(cls: type) -> None:
+    """Remove the generated methods that are set on a class, so that it uses the ones of :class:`_Declarative`."""
+    for name, method in vars(cls).get("__generated__", {}).items():
+        if vars(cls).get(name) is method:
+            delattr(cls, name)
 
 
 class Struct(_Declarative, _Structure):

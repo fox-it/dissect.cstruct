@@ -271,6 +271,12 @@ def test_own_methods_inherited_fields(cs: cstruct, base: type) -> None:
     class Child(Mixin, Parent):
         b: uint16
 
+        def is_empty(self) -> bool:
+            return not super().__bool__()
+
+    # The parent gets new generated methods, which the child shouldn't use
+    Parent.add_field("c", cs.uint8)
+
     copy = cs.copy()
     for type_ in (Child, copy.Child):
         obj = type_(b=0x100)
@@ -280,6 +286,7 @@ def test_own_methods_inherited_fields(cs: cstruct, base: type) -> None:
         assert obj != type_(b=0x200)
         assert hash(obj) != hash(type_(b=0x200))
         assert obj
+        assert not obj.is_empty()
 
     assert isinstance(copy.Child(), (Child, copy.Parent))
     assert copy.Child.__fields__[1].type is copy.uint16
