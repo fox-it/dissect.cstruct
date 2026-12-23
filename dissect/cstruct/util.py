@@ -55,7 +55,7 @@ class classproperty:
         return self.fget(owner)
 
 
-class typeproperty:
+class metaproperty:
     """Property of a metaclass, which a class can replace with an attribute of its own.
 
     A regular property prevents that, e.g. a class can't have a property or enum member named ``size`` if its metaclass

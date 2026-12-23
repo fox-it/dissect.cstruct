@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, ClassVar, TypeVar, overload
 
 from dissect.cstruct.exception import DefinitionError, EOFError, Error, ReadError, WriteError
 from dissect.cstruct.expression import Expression
-from dissect.cstruct.util import classproperty, normalize_endianness, typeproperty
+from dissect.cstruct.util import classproperty, metaproperty, normalize_endianness
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -320,7 +320,7 @@ class MetaType(type):
         """
         return cls._write_array(stream, [*array, cls.__default__()], endian=endian)
 
-    @typeproperty
+    @metaproperty
     def cs(cls) -> cstruct:
         """Access the cstruct object for this type."""
         warnings.warn(
@@ -330,7 +330,7 @@ class MetaType(type):
         )
         return cls.__cs__
 
-    @typeproperty
+    @metaproperty
     def size(cls) -> int | None:
         """Access the size of this type."""
         warnings.warn(
@@ -340,7 +340,7 @@ class MetaType(type):
         )
         return cls.__size__
 
-    @typeproperty
+    @metaproperty
     def dynamic(cls) -> bool:
         """Access whether this type is dynamically sized."""
         warnings.warn(
@@ -350,7 +350,7 @@ class MetaType(type):
         )
         return cls.__dynamic__
 
-    @typeproperty
+    @metaproperty
     def alignment(cls) -> int | None:
         """Access the alignment of this type."""
         warnings.warn(
@@ -360,7 +360,7 @@ class MetaType(type):
         )
         return cls.__alignment__
 
-    @typeproperty
+    @metaproperty
     def ArrayType(cls) -> type[BaseArray]:
         """Access the array type of this type."""
         warnings.warn(
