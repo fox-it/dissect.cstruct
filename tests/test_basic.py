@@ -646,6 +646,68 @@ def test_copy(cs: cstruct, compiled: bool) -> None:
     assert obj.next == 2
 
 
+def test_copy_subclass_custom_type(cs: cstruct) -> None:
+    """Test that the copy of a subclass of a type is a subclass of the copy of that type."""
+
+    class Child(cs.uint24):
+        pass
+
+    cs.add_type("child", Child)
+
+    copy = cs.copy(endian=">")
+    assert issubclass(copy.child, copy.uint24)
+    assert copy.child(b"\x00\x00\x01") == 1
+
+
+def test_subclass_mixin(cs: cstruct, compiled: bool) -> None:
+    """Test that the ``__init__`` of a class that isn't a structure is also called when a structure is read."""
+    cs.load("struct base { uint8 a; };", compiled=compiled)
+
+    class Mixin:
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.extra = self.a + 1
+
+    class Child(Mixin, cs.base):
+        pass
+
+    class Other(cs.base, Mixin):
+        pass
+
+    assert Child(a=1).extra == Child(b"\x01").extra == 2
+    assert not hasattr(Other(b"\x01"), "extra")
+
+
+def test_copy_subclass(cs: cstruct) -> None:
+    """Test that a copy of a subclass of a structure keeps the methods of the subclass, which can use ``super()``."""
+    cs.load("struct base { uint16 a; };")
+
+    class Child(cs.base):
+        def __init__(self, a: int):
+            super().__init__(a + 1)
+            self.extra = a
+
+        def __repr__(self) -> str:
+            return f"child {super().__repr__()}"
+
+    cs.add_type("child", Child)
+
+    # A structure that is read gets the values of its fields
+    for type_ in (cs.child, cs.copy(endian=">").child):
+        for obj in (type_(1), type_(b"\x01\x01")):
+            assert obj.a == obj.extra + 1
+            assert repr(obj) == f"child <Child a={obj.a:#x}>"
+
+    # The base is copied too if it's no longer registered itself
+    cs = cstruct("struct base { uint16 a; };")
+
+    class Base(cs.base):
+        pass
+
+    cs.add_type("base", Base, replace=True)
+    assert cs.copy(endian=">").base(a=b"\x00\x01").a == 1
+
+
 def test_copy_after_use(cs: cstruct) -> None:
     """Test that copying a cstruct instance works as expected, also after compilation."""
     cdef = """
@@ -776,6 +838,98 @@ def test_cdef_defines(cs: cstruct) -> None:
 
 
 @pytest.mark.parametrize(
+    ("cdef", "expected"),
+    [
+        pytest.param(
+            "typedef enum : uint8 { RED = 1, GREEN } Color;",
+            """\
+            #define RED 1
+            #define GREEN 2
+
+            enum Color : uint8 {
+                RED = 1,
+                GREEN = 2,
+            };""",
+            id="anonymous-enum-constants",
+        ),
+        pytest.param(
+            "struct test { enum : uint8 { RED = 1 } a[2]; flag : uint8 { READ } *b; };",
+            """\
+            #define RED 1
+            #define READ 1
+
+            struct test {
+                enum : uint8 {
+                    RED = 1,
+                } a[2];
+                flag : uint8 {
+                    READ = 0x1,
+                } *b;
+            };""",
+            id="anonymous-enum-field",
+        ),
+        pytest.param(
+            "struct test { uint8 n; char a[0]; uint8 b; };",
+            """\
+            struct test {
+                uint8 n;
+                char a[0];
+                uint8 b;
+            };""",
+            id="zero-length-array",
+        ),
+        pytest.param(
+            """
+            struct test { struct inner { struct test *parent; enum Kind : uint8 { A } kind; } a[2]; inner *b; };
+            struct other { inner c; };
+            """,
+            """\
+            struct test {
+                struct inner {
+                    test *parent;
+                    enum Kind : uint8 {
+                        A = 0,
+                    } kind;
+                } a[2];
+                inner *b;
+            };
+
+            struct other {
+                inner c;
+            };""",
+            id="nested-names",
+        ),
+        pytest.param(
+            "typedef uint8 Key[4]; struct test { Key *a; Key b[2]; };",
+            """\
+            typedef uint8 Key[4];
+
+            struct test {
+                Key *a;
+                uint8 b[2][4];
+            };""",
+            id="pointer-to-array",
+        ),
+    ],
+)
+def test_cdef_round_trip(cs: cstruct, cdef: str, expected: str) -> None:
+    """Test that the rendered definitions can be loaded again, with the same types and constants."""
+    cs.load(cdef)
+
+    src = cs.cdef()
+    assert src == textwrap.dedent(expected)
+
+    reparsed = cstruct(src)
+    assert reparsed.cdef() == src
+    assert {name: type_.__size__ for name, type_ in reparsed.types.items()} == {
+        name: type_.__size__ for name, type_ in cs.types.items()
+    }
+    assert {name: int(value) for name, value in reparsed.consts.items()} == {
+        name: int(value) for name, value in cs.consts.items()
+    }
+
+
+@pytest.mark.parametrize(
     ("endian", "expected"),
     [
         ("<", "<"),
@@ -803,6 +957,32 @@ def test_endian_attribute_invalid(cs: cstruct) -> None:
         cs.endian = "middle"
 
     assert cs.endian == "<"
+
+
+@pytest.mark.parametrize("name", ["cs", "size", "dynamic", "alignment", "ArrayType", "fields", "lookup"])
+def test_deprecated_names(cs: cstruct, compiled: bool, name: str) -> None:
+    """Test that the names of deprecated attributes of types can be used for fields and enum members."""
+    cdef = f"""
+    enum kind : uint8 {{ {name} = 1 }};
+
+    struct test {{
+        kind    a;
+        union {{
+            uint8   {name};
+            uint8   b;
+        }};
+    }};
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+
+    obj = cs.test(b"\x01\x02")
+    assert obj.a is cs.kind[name]
+    assert getattr(obj, name) == 2
+
+    setattr(obj, name, 3)
+    assert bytes(obj) == b"\x01\x03"
 
 
 def test_deprecation_warnings(cs: cstruct) -> None:
@@ -877,6 +1057,12 @@ def test_deprecation_warnings(cs: cstruct) -> None:
             DeprecationWarning, match=re.escape("The 'signed' property is deprecated, use '__signed__' instead.")
         ):
             _ = type_.signed
+
+    # The warning is for the line that uses the attribute, otherwise Python hides it by default
+    for type_, name in ((cs.test, "size"), (array, "type"), (cs.int24, "signed")):
+        with pytest.warns(DeprecationWarning, match=f"The '{name}' property is deprecated") as record:
+            getattr(type_, name)
+        assert record[0].filename == __file__
 
     # No test for the pointer type since it also conflicts with a bug fix
     # (accessing a field named 'type' on a pointer type)

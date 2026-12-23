@@ -62,7 +62,7 @@ from dissect.cstruct import compiler
 from dissect.cstruct.cstruct import cstruct
 from dissect.cstruct.exception import DefinitionError
 from dissect.cstruct.types.base import BaseArray, MetaType
-from dissect.cstruct.types.structure import Field
+from dissect.cstruct.types.structure import Field, StructureMetaType
 from dissect.cstruct.types.structure import Structure as _Structure
 from dissect.cstruct.types.structure import Union as _Union
 
@@ -396,6 +396,10 @@ class _Declarative:
     def __init_subclass__(cls, *, cs: cstruct | None = None, align: bool | None = None, **kwargs):
         super().__init_subclass__(**kwargs)
 
+        # super() finds the methods of the parents, and the ones that are generated only know the fields of the parent
+        for base in cls.__mro__[1:]:
+            _remove_generated(base)
+
         if "__fields__" in vars(cls):
             # Created by cstruct with its fields, e.g. a copy made by cstruct.copy()
             return
@@ -414,10 +418,14 @@ class _Declarative:
             for name, annotation in _get_annotations(cls).items()
         }
 
+        parents = [base for base in cls.__bases__ if getattr(base, "__fields__", None)]
+        if len(parents) > 1:
+            raise DefinitionError(f"Structure {cls.__name__!r} can't have more than one parent with fields")
+
         fields = [
             Field(inherited.name, inherited.type, inherited.bits, inherited.offset)
-            for base in cls.__bases__
-            for inherited in getattr(base, "__fields__", [])
+            for parent in parents
+            for inherited in parent.__fields__
         ]
         if not specs and not fields:
             # A base class that only has options for its subclasses
@@ -444,9 +452,51 @@ class _Declarative:
 
         compiler.compile_structure(cls)
 
+    @classmethod
+    def _set_attributes(cls, attrs: dict[str, Any]) -> None:
+        # A class or its parents can define these methods too, so don't replace them. The methods below, which are the
+        # last ones that super() finds, call the generated ones.
+        _remove_generated(cls)
+        cls.__generated__ = {name: attrs.pop(name) for name in ("__init__", "__eq__", "__hash__", "__bool__")}
+
+        if cls.__init__ is not _Declarative.__init__ or cls.__new__ is not object.__new__:
+            # Read with type.__call__, so that the __init__ or __new__ of the class is called
+            attrs["__construct__"] = None
+
+        if not cls.__subclasses__():
+            # Calling the generated methods directly is faster, and super() can't find them without a subclass
+            attrs.update(
+                (name, method)
+                for name, method in cls.__generated__.items()
+                if getattr(cls, name) is getattr(_Declarative, name)
+            )
+
+        StructureMetaType._set_attributes(cls, attrs)
+
     if TYPE_CHECKING:
 
         def __init__(self, fh: bytes | memoryview | bytearray | BinaryIO | None = ..., /, **kwargs) -> None: ...
+
+    else:
+
+        def __init__(self, /, *args, **kwargs):
+            self.__class__.__generated__["__init__"](self, *args, **kwargs)
+
+    def __eq__(self, other: object) -> bool:
+        return self.__class__.__generated__["__eq__"](self, other)
+
+    def __hash__(self) -> int:
+        return self.__class__.__generated__["__hash__"](self)
+
+    def __bool__(self) -> bool:
+        return self.__class__.__generated__["__bool__"](self)
+
+
+def _remove_generated(cls: type) -> None:
+    """Remove the generated methods that are set on a class, so that it uses the ones of :class:`_Declarative`."""
+    for name, method in vars(cls).get("__generated__", {}).items():
+        if vars(cls).get(name) is method:
+            delattr(cls, name)
 
 
 class Struct(_Declarative, _Structure):

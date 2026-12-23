@@ -424,7 +424,7 @@ def test_align_field_after_nested_struct(cs: cstruct, compiled: bool) -> None:
 
 
 def test_align_after_dynamic_field(cs: cstruct, compiled: bool) -> None:
-    """Test that fields after a dynamic field are aligned to the position in the stream."""
+    """Test that fields after a dynamic field are aligned to their offset in the structure."""
     cdef = """
     struct test {
         uint8  n;
@@ -438,7 +438,7 @@ def test_align_after_dynamic_field(cs: cstruct, compiled: bool) -> None:
 
     assert verify_compiled(cs.test, compiled)
 
-    # Fields after a dynamic field are aligned to the position in the stream, not relative to their preceding field
+    # Fields after a dynamic field are aligned to the start of the structure, not relative to their preceding field
     buf = b"\x01\xaa\xbb\x00\x01\x02\x03\x04\xcc\x00\x00\x00"
     obj = cs.test(buf)
     assert obj.b == 0xBB
@@ -583,7 +583,7 @@ def test_align_field_attributes(cs: cstruct, compiled: bool) -> None:
 
 
 def test_align_stream_position(cs: cstruct, compiled: bool) -> None:
-    """Test that padding after a dynamic field or at the end of a structure follows the position in the stream."""
+    """Test that the padding of a structure doesn't depend on the position in the stream, like its size and offsets."""
     cdef = """
     struct test_static {
         uint8   a;
@@ -599,14 +599,15 @@ def test_align_stream_position(cs: cstruct, compiled: bool) -> None:
     };
 
     struct nested {
-        uint8   a;
-        uint32  b;
+        uint32  a;
+        uint8   b;
     };
 
     struct test_nested {
-        uint8   c;
-        nested  d;
-        uint64  e;
+        nested  a;
+        uint8   b;
+        nested  c[2];
+        uint64  d;
     };
     """
     cs.load(cdef, compiled=compiled, align=True)
@@ -615,20 +616,20 @@ def test_align_stream_position(cs: cstruct, compiled: bool) -> None:
     assert verify_compiled(cs.test_dynamic, compiled)
     assert verify_compiled(cs.test_nested, compiled)
 
-    # The padding between static fields depends on the structure, the padding at the end on the stream
-    fh = BytesIO(b"\xff")
-    fh.seek(1)
-    assert cs.test_static.write(fh, cs.test_static(a=1, b=2, c=3)) == 11
-    assert fh.getvalue() == b"\xff\x01\x00\x00\x00\x02\x00\x00\x00\x03\x00\x00"
+    for obj, size in [
+        (cs.test_static(a=1, b=2, c=3), 12),
+        (cs.test_dynamic(n=1, a=[2], b=3, c=4), 12),
+        (cs.test_nested(a=cs.nested(1, 2), b=3, c=[cs.nested(4, 5), cs.nested(6, 7)], d=8), 40),
+    ]:
+        type_ = obj.__class__
+        buf = bytes(obj)
+        assert len(buf) == size
 
-    # The padding after a dynamic field depends on the stream
-    fh = BytesIO(b"\xff")
-    fh.seek(1)
-    assert cs.test_dynamic.write(fh, cs.test_dynamic(n=1, a=[2], b=3, c=4)) == 11
-    assert fh.getvalue() == b"\xff\x01\x02\x00\x03\x00\x00\x00\x04\x00\x00\x00"
+        fh = BytesIO(b"\xff")
+        fh.seek(1)
+        assert type_[2].write(fh, [obj, obj]) == size * 2
+        assert fh.getvalue() == b"\xff" + buf + buf
 
-    # The padding at the end of a nested structure depends on the stream too
-    fh = BytesIO(b"\xff")
-    fh.seek(1)
-    assert cs.test_nested.write(fh, cs.test_nested(c=1, d=cs.nested(a=2, b=3), e=4)) == 31
-    assert fh.getvalue() == (b"\xff\x01\x00\x00\x00\x02\x00\x00\x00\x03\x00\x00\x00\x00\x00\x00\x00\x04" + bytes(14))
+        fh.seek(1)
+        assert type_[2].read(fh) == [obj, obj]
+        assert fh.tell() == size * 2 + 1

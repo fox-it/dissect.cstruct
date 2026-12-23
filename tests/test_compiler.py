@@ -916,7 +916,7 @@ def test_generate_union_write(cs: cstruct) -> None:
 
 
 def test_generate_align_write(cs: cstruct) -> None:
-    """Test the generated code of an aligned structure, which pads to the position in the stream."""
+    """Test the generated code of an aligned structure, which pads relative to the start of the structure."""
     cdef = """
     struct test {
         uint8   n;
@@ -947,7 +947,7 @@ def test_generate_align_write(cs: cstruct) -> None:
                 e._cstruct_breadcrumbs = '.a' + _getattr(e, '_cstruct_breadcrumbs', '')
                 raise
 
-            stream.write(b"\x00" * (-stream.tell() & (4 - 1)))
+            stream.write(b"\x00" * ((start - stream.tell()) & (4 - 1)))
 
             try:
                 buf = _pack1[endian](data.b)
@@ -955,7 +955,7 @@ def test_generate_align_write(cs: cstruct) -> None:
                 buf = _pack1[endian](_or_default(data.b, _type2))
             stream.write(buf)
 
-            stream.write(b"\x00" * (-stream.tell() & (cls.__alignment__ - 1)))
+            stream.write(b"\x00" * ((start - stream.tell()) & (cls.__alignment__ - 1)))
             return stream.tell() - start
         except (OSError, _DefinitionError):
             raise
@@ -1358,4 +1358,23 @@ def test_read_offset_after_dynamic_field(cs: cstruct, compiled: bool) -> None:
     assert obj.c == 6
     assert obj.d == 7
 
+    assert verify_compiled(cs.test, compiled)
+
+
+@pytest.mark.parametrize(
+    ("cdef", "data"),
+    [
+        ("struct test { uint32 a[0]; };", b""),
+        ("struct test { char magic[4]; uint32 a[0]; };", b"abcd"),
+        ("struct test { uint16 f : 4; uint16 g : 12; uint32 a[0]; };", b"\x01\x02"),
+        ("union test { uint32 value; uint32 a[0]; };", b"\x01\x00\x00\x00"),
+    ],
+)
+def test_read_zero_length_array(cs: cstruct, compiled: bool, cdef: str, data: bytes) -> None:
+    """Test that an array without entries can be read if no other field in its block is unpacked."""
+    cs.load(cdef, compiled=compiled)
+
+    obj = cs.test(data)
+    assert obj.a == []
+    assert bytes(obj) == data
     assert verify_compiled(cs.test, compiled)

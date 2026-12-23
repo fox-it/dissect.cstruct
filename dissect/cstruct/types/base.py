@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, ClassVar, TypeVar, overload
 
 from dissect.cstruct.exception import DefinitionError, EOFError, Error, ReadError, WriteError
 from dissect.cstruct.expression import Expression
-from dissect.cstruct.util import classproperty, normalize_endianness
+from dissect.cstruct.util import classproperty, metaproperty, normalize_endianness
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -320,53 +320,53 @@ class MetaType(type):
         """
         return cls._write_array(stream, [*array, cls.__default__()], endian=endian)
 
-    @property
+    @metaproperty
     def cs(cls) -> cstruct:
         """Access the cstruct object for this type."""
         warnings.warn(
             "The 'cs' property is deprecated, use '__cs__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__cs__
 
-    @property
+    @metaproperty
     def size(cls) -> int | None:
         """Access the size of this type."""
         warnings.warn(
             "The 'size' property is deprecated, use '__size__', len(cls) or sizeof(cls) instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__size__
 
-    @property
+    @metaproperty
     def dynamic(cls) -> bool:
         """Access whether this type is dynamically sized."""
         warnings.warn(
             "The 'dynamic' property is deprecated, use '__dynamic__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__dynamic__
 
-    @property
+    @metaproperty
     def alignment(cls) -> int | None:
         """Access the alignment of this type."""
         warnings.warn(
             "The 'alignment' property is deprecated, use '__alignment__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__alignment__
 
-    @property
+    @metaproperty
     def ArrayType(cls) -> type[BaseArray]:
         """Access the array type of this type."""
         warnings.warn(
             "The 'ArrayType' property is deprecated, use '__ArrayType__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__ArrayType__
 
@@ -527,7 +527,7 @@ class BaseArray(BaseType):
         warnings.warn(
             "The 'type' property is deprecated, use '__type__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__type__
 
@@ -537,7 +537,7 @@ class BaseArray(BaseType):
         warnings.warn(
             "The 'num_entries' property is deprecated, use '__num_entries__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__num_entries__
 
@@ -547,7 +547,7 @@ class BaseArray(BaseType):
         warnings.warn(
             "The 'null_terminated' property is deprecated, use '__null_terminated__' instead.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         return cls.__null_terminated__
 

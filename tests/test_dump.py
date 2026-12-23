@@ -79,6 +79,32 @@ def test_hexdump_autoskip(data: bytes, autoskip: bool, expected: list[str]) -> N
     assert [line[:8] for line in out.splitlines()] == expected
 
 
+def test_dumpstruct_aligned_dynamic(cs: cstruct, compiled: bool) -> None:
+    """Test that the offsets of a nested structure include padding that is relative to the start of that structure."""
+    cdef = """
+    struct inner {
+        uint8   n;
+        char    data[n];
+        uint32  value;
+        uint8   end;
+    };
+    """
+    cs.load(cdef, compiled=compiled, align=True)
+    cs.load("struct test { uint8 a; inner b[1]; uint8 c; };", compiled=compiled)
+
+    out = dumpstruct(cs.test, bytes.fromhex("01 01440000 44332211 ee000000 99"), output="dict")
+
+    element = out["fields"][1]["fields"][0]
+    assert (element["offset"], element["size"]) == (1, 12)
+    assert [(field["name"], field["offset"], field["display"]) for field in element["fields"]] == [
+        ("n", 1, "0x1"),
+        ("data[n]", 2, "b'D'"),
+        ("value", 5, "0x11223344"),
+        ("end", 9, "0xee"),
+    ]
+    assert out["fields"][2]["offset"] == 13
+
+
 def test_hexdump_pretty_print_conditions(capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch) -> None:
     """Test if we respec the ``NO_COLOR`` environment variable and ``pretty=False`` argument."""
     # Test regular print output behavior

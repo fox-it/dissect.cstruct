@@ -42,6 +42,7 @@ from dissect.cstruct.types.structure import (
     StructureMetaType,
     UnionMetaType,
     UnionProxy,
+    _is_discarded,
     _uses_generated_init,
 )
 from dissect.cstruct.util import ENDIANNESS_TO_BYTEORDER_MAP, _struct
@@ -217,7 +218,7 @@ _LITTLE_ENDIAN = "{" + ", ".join(repr(e) for e in _ENDIANNESS if ENDIANNESS_TO_B
 # Types of which the value can be used as an integer directly
 _INTEGER_TYPES = (Int, Packed, Enum, Flag)
 
-# Types of which the value can be packed, unless they have a custom way of writing
+# Types of which the value can be packed and unpacked, unless they have a custom way of writing or reading
 _PACKABLE_TYPES = (Array, Char, CharArray, Int, Packed, Pointer, Void, VoidArray, Wchar, WcharArray)
 
 
@@ -475,7 +476,8 @@ class _ReadSourceGenerator(_SourceGenerator):
                 current_offset = field.offset
 
             if self.align and field.offset is None:
-                yield f"stream.seek(-stream.tell() & ({field.alignment} - 1), {io.SEEK_CUR})"
+                self._uses_start = True
+                yield f"stream.seek((start - stream.tell()) & ({field.alignment} - 1), {io.SEEK_CUR})"
 
         for field in self.fields:
             field_type = field.type
@@ -493,10 +495,14 @@ class _ReadSourceGenerator(_SourceGenerator):
                 and _inline_kind(field_type) is not None
             )
 
-            # Sub structures, arrays of structures, multi-dimensional and dynamic arrays
-            if (issubclass(field_type, Structure) and not inline) or (
-                issubclass(field_type, (Array, CharArray, WcharArray))
-                and (issubclass(field_type.__type__, (Structure, BaseArray)) or size is None)
+            # Sub structures, arrays of structures, multi-dimensional and dynamic arrays, and custom types
+            if (
+                (issubclass(field_type, Structure) and not inline)
+                or (
+                    issubclass(field_type, (Array, CharArray, WcharArray))
+                    and (issubclass(field_type.__type__, (Structure, BaseArray)) or size is None)
+                )
+                or (not field.bits and not inline and not _has_default_read(field_type))
             ):
                 yield from flush()
                 yield from align_to_field(field)
@@ -535,7 +541,8 @@ class _ReadSourceGenerator(_SourceGenerator):
         yield from flush()
 
         if self.align:
-            yield f"stream.seek(-stream.tell() & (cls.__alignment__ - 1), {io.SEEK_CUR})"
+            self._uses_start = True
+            yield f"stream.seek((start - stream.tell()) & (cls.__alignment__ - 1), {io.SEEK_CUR})"
 
     def _generate_field_source(self, field: Field) -> Iterator[str]:
         """Generate the code for reading and assigning a field."""
@@ -755,8 +762,12 @@ class _ReadSourceGenerator(_SourceGenerator):
                 value = f"list(map(_type_call, _repeat({element}), {getter}))"
 
             lines.extend(target(field, f"_type_call({array}, {value})"))
+            return lines
 
-        elif issubclass(field_type, (Char, CharArray)):
+        if issubclass(read_type, Int):
+            getter = f"_int_from_bytes({getter}, _byteorder[endian], signed={bool(read_type.__signed__)})"
+
+        if issubclass(field_type, (Char, CharArray)):
             lines.extend(target(field, f"_bytes_new({self._type_symbol(field.type)}, {getter})"))
 
         elif issubclass(field_type, WcharArray) or issubclass(read_type, Wchar):
@@ -772,19 +783,9 @@ class _ReadSourceGenerator(_SourceGenerator):
 
         elif issubclass(field_type, (Enum, Flag)):
             # Fast path the member lookup, the slow path takes care of unknown values
-            if issubclass(read_type, Int):
-                raw = f"_int_from_bytes({getter}, _byteorder[endian], signed={bool(read_type.__signed__)})"
-            else:
-                raw = getter
-
-            lines.append(f"_enum_value = {raw}")
+            lines.append(f"_enum_value = {getter}")
             lines.append(_member_lookup(self._type_symbol(field.type), "_enum_value"))
             lines.extend(target(field, "_member"))
-
-        elif issubclass(read_type, Int):
-            signed = bool(read_type.__signed__)
-            value = f"_int_from_bytes({getter}, _byteorder[endian], signed={signed})"
-            lines.extend(target(field, f"_type_call({self._type_symbol(field.type)}, {value})"))
 
         else:
             lines.extend(target(field, f"_type_call({self._type_symbol(field.type)}, {getter})"))
@@ -806,7 +807,8 @@ class _Unpack:
             self.index += count
 
     def has_values(self) -> bool:
-        return self.index > 0
+        # An array without entries has a value too, e.g. uint32 a[0]
+        return any(char != "x" for _, char in self.items)
 
     def functions(self, name: str) -> dict[str, Callable]:
         """Return the given function of the struct for every endianness."""
@@ -893,7 +895,8 @@ class _WriteSourceGenerator(_SourceGenerator):
                     current_offset = field.offset
 
             if self.align and field.offset is None:
-                yield f'stream.write(b"\\x00" * (-stream.tell() & ({field.alignment} - 1)))'
+                self._uses_start = True
+                yield f'stream.write(b"\\x00" * ((start - stream.tell()) & ({field.alignment} - 1)))'
 
         for field in self.fields:
             if not field.bits and current_bits:
@@ -940,10 +943,6 @@ class _WriteSourceGenerator(_SourceGenerator):
                 yield from align_to_field(field)
                 yield from self._generate_field_source(field)
 
-                # An aligned structure writes more than its size if the stream isn't aligned
-                if self.align:
-                    size = None
-
             if current_offset is not None:
                 current_offset = None if size is None else current_offset + size
 
@@ -951,7 +950,7 @@ class _WriteSourceGenerator(_SourceGenerator):
 
         if self.align:
             self._uses_start = True
-            yield 'stream.write(b"\\x00" * (-stream.tell() & (cls.__alignment__ - 1)))'
+            yield 'stream.write(b"\\x00" * ((start - stream.tell()) & (cls.__alignment__ - 1)))'
 
         yield "return stream.tell() - start" if self._uses_start else f"return {current_offset}"
 
@@ -962,7 +961,7 @@ class _WriteSourceGenerator(_SourceGenerator):
         # Fields of an anonymous structure are part of this structure
         name = f".{field.name}" if field.name else ""
         lines = [
-            f"_value = {_get_attribute('data', field._name)}",
+            f"_value = {None if _is_discarded(self.cls, field) else _get_attribute('data', field._name)}",
             f"if _value is None: _value = {type_}.__default__()",
             "try:",
             f"    {type_}._write(stream, _value, endian=endian)",
@@ -982,7 +981,8 @@ class _WriteSourceGenerator(_SourceGenerator):
         big = []
         for field in fields:
             # Enum members and plain integers are shifted the same way
-            value = self._load_value(field.bits_type, _get_attribute("data", field._name), pack)
+            value = "None" if _is_discarded(self.cls, field) else _get_attribute("data", field._name)
+            value = self._load_value(field.bits_type, value, pack)
 
             # The bits of each field are signed by its own type, e.g. int8 f1 : 4, uint8 f2 : 4;
             if field.bits_type.__signed__:
@@ -1011,7 +1011,7 @@ class _WriteSourceGenerator(_SourceGenerator):
     def _generate_packed_source(self, fields: list[Field]) -> Iterator[str]:
         """Generate the code for writing consecutive packed fields."""
         pack = _Pack()
-        self._pack_fields(fields, "data", pack)
+        self._pack_fields(self.cls, fields, "data", pack)
 
         if pack.items:
             yield self._generate_pack_source(pack)
@@ -1040,8 +1040,10 @@ class _WriteSourceGenerator(_SourceGenerator):
         pack.lines.append(f"if ({var} := {value}) is None: {var} = {self._type_symbol(type_)}.__default__()")
         return var
 
-    def _pack_fields(self, fields: list[Field], var: str, pack: _Pack, proxied: bool = False) -> None:
-        """Generate the code for packing the given fields of the object in ``var``.
+    def _pack_fields(
+        self, type_: type[Structure], fields: list[Field], var: str, pack: _Pack, proxied: bool = False
+    ) -> None:
+        """Generate the code for packing the given fields of the object in ``var``, which is of the given type.
 
         The fields of objects in a union are proxied, in which case we use the object behind the proxy.
         """
@@ -1049,6 +1051,10 @@ class _WriteSourceGenerator(_SourceGenerator):
             if field is None:
                 # Padding
                 pack.add(count, "x")
+                continue
+
+            if _is_discarded(type_, field):
+                pack.add(field.type.__size__, "x")
                 continue
 
             value = _get_attribute(var, field._name)
@@ -1061,7 +1067,7 @@ class _WriteSourceGenerator(_SourceGenerator):
                     pack.lines.append(f"if type({nested}) is _UnionProxy: {nested} = {nested}.__target__")
 
                 if char == "S":
-                    self._pack_fields(field.type.__fields__, nested, pack, proxied)
+                    self._pack_fields(field.type, field.type.__fields__, nested, pack, proxied)
                 else:
                     self._pack_union(nested, field.type, pack)
                 continue
@@ -1075,7 +1081,10 @@ class _WriteSourceGenerator(_SourceGenerator):
             if issubclass(field.type, Structure):
                 self._witness(field.type)
 
-        self._pack_fields([type_.__write_field__], var, pack, proxied=True)
+        field = type_.__write_field__
+        self._pack_fields(type_, [field], var, pack, proxied=True)
+        # A larger field with a repeated name isn't written, e.g. the first one of union { uint32 _; uint8 _; }
+        pack.add(type_.__size__ - field.type.__size__, "x")
 
     def _pack_field(self, field: Field, value: str, count: int, char: str, pack: _Pack) -> None:
         """Generate the code for checking and packing a field."""
@@ -1204,9 +1213,10 @@ def _can_inline_fields(fields: list[Field], size: int, is_union: bool, in_union:
         if issubclass(field_type, Structure):
             if _inline_kind(field_type, in_union or is_union) is None:
                 return False
-        elif issubclass(field_type, (Array, CharArray, WcharArray)) and (
-            field_type.__dynamic__ or issubclass(field_type.__type__, (Structure, BaseArray, Pointer, Void))
-        ):
+        elif (
+            issubclass(field_type, (Array, CharArray, WcharArray))
+            and (field_type.__dynamic__ or issubclass(field_type.__type__, (Structure, BaseArray, Pointer, Void)))
+        ) or not _has_default_read(field_type):
             return False
 
         # Union members can be placed beyond the end of the union, which reads past its bytes
@@ -1236,12 +1246,22 @@ def _can_pack(type_: type[BaseType]) -> bool:
     ):
         return False
 
-    return any(issubclass(type_, base) and _has_default_write(type_, base) for base in _PACKABLE_TYPES)
+    return _has_default_methods(type_, "_write", "_write_array")
 
 
-def _has_default_write(type_: type[BaseType], base: type[BaseType]) -> bool:
-    """Return whether a type uses the write methods of its base type, and doesn't have custom ones."""
-    return all(getattr(type_, name).__func__ is getattr(base, name).__func__ for name in ("_write", "_write_array"))
+def _has_default_read(type_: type[BaseType]) -> bool:
+    """Return whether a type, or the type of the entries of an array, doesn't have a custom way of reading."""
+    if issubclass(type_, (Array, CharArray, WcharArray)):
+        type_ = type_.__type__
+    return _has_default_methods(_get_read_type(type_), "_read", "_read_array")
+
+
+def _has_default_methods(type_: type[BaseType], *names: str) -> bool:
+    """Return whether a type uses the given methods of its base type, and doesn't have custom ones."""
+    return any(
+        issubclass(type_, base) and all(getattr(type_, name).__func__ is getattr(base, name).__func__ for name in names)
+        for base in _PACKABLE_TYPES
+    )
 
 
 def _int_to_bytes(type_: type[Int], value: str) -> str:

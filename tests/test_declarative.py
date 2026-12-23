@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import cached_property
 from textwrap import dedent
 from typing import Annotated
 
@@ -138,6 +139,31 @@ def test_field_inheritance(cs: cstruct) -> None:
     assert obj.flags == 2
 
 
+def test_field_inheritance_multiple(cs: cstruct) -> None:
+    """Test that a structure can only have one parent with fields, next to parents that only have options."""
+
+    class Options(Struct, cs=cs, align=True):
+        pass
+
+    class First(Struct, cs=cs):
+        a: uint8
+
+    class Second(Struct, cs=cs):
+        b: uint8
+
+    class Child(First, Options):
+        c: uint8
+
+    assert list(Child.__members__) == ["a", "c"]
+
+    with pytest.raises(DefinitionError, match=r"^Structure 'Invalid' can't have more than one parent with fields$"):
+
+        class Invalid(First, Second):
+            c: uint8
+
+    assert "Invalid" not in cs.types
+
+
 def test_field_inheritance_duplicate(cs: cstruct) -> None:
     class DupBase(Struct, cs=cs):
         a: uint32
@@ -148,6 +174,110 @@ def test_field_inheritance_duplicate(cs: cstruct) -> None:
             a: uint16
 
     assert "DupChild" not in cs.types
+
+
+@pytest.mark.parametrize("base", [Struct, Union])
+def test_own_methods(cs: cstruct, base: type) -> None:
+    """Test that a structure keeps the methods that it defines or inherits, also in a copy and after adding a field, and
+    that they can call the generated ones.
+    """
+
+    class Own(base, cs=cs):
+        a: uint8
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.extra = "own"
+
+        def __eq__(self, other: object) -> bool:
+            return other == "own" if isinstance(other, str) else super().__eq__(other)
+
+        def __hash__(self) -> int:
+            return super().__hash__() + 1
+
+        def __bool__(self) -> bool:
+            return not super().__bool__()
+
+    class Child(Own):
+        pass
+
+    Child.add_field("b", cs.uint8)
+
+    copy = cs.copy()
+    for type_ in (Own, Child, copy.Own, copy.Child):
+        obj = type_(b"\x01\x01")
+        assert obj.extra == "own"
+        assert obj.a == 1
+        assert obj == type_(b"\x01\x01")
+        assert obj == "own"
+        assert obj != type_(b"\x02\x02")
+        assert not obj
+
+        assert type_(a=1).extra == "own"
+        assert type_(a=1).a == 1
+        assert type_()
+
+    assert hash(Own(a=1)) == hash(copy.Own(a=1)) == hash(1) + 1
+
+
+@pytest.mark.parametrize("base", [Struct, Union])
+def test_own_methods_inherited_fields(cs: cstruct, base: type) -> None:
+    """Test that the generated methods use all fields if a class and its parent both have fields, and that a class that
+    isn't a structure can define the methods too.
+    """
+
+    class Mixin:
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.extra = "mixin"
+
+        def __eq__(self, other: object) -> bool:
+            return super().__eq__(other)
+
+        def __hash__(self) -> int:
+            return super().__hash__()
+
+        def __bool__(self) -> bool:
+            return super().__bool__()
+
+    class Parent(base, cs=cs):
+        a: uint8
+
+    class Child(Mixin, Parent):
+        b: uint16
+
+        def is_empty(self) -> bool:
+            return not super().__bool__()
+
+    # The parent gets new generated methods, which the child shouldn't use
+    Parent.add_field("c", cs.uint8)
+
+    copy = cs.copy()
+    for type_ in (Child, copy.Child):
+        obj = type_(b=0x100)
+        assert obj.extra == type_(b"\x00\x01\x00").extra == "mixin"
+        assert obj.b == 0x100
+        assert obj == type_(b=0x100)
+        assert obj != type_(b=0x200)
+        assert hash(obj) != hash(type_(b=0x200))
+        assert obj
+        assert not obj.is_empty()
+
+    assert isinstance(copy.Child(), (Child, copy.Parent))
+    assert copy.Child.__fields__[1].type is copy.uint16
+
+
+def test_own_eq_unhashable(cs: cstruct) -> None:
+    """Test that a structure with its own ``__eq__`` and no ``__hash__`` isn't hashable, like other Python classes."""
+
+    class Own(Struct, cs=cs):
+        a: uint8
+
+        def __eq__(self, other: object) -> bool:
+            return True
+
+    with pytest.raises(TypeError, match=r"^unhashable type: 'Own'$"):
+        hash(Own(a=1))
 
 
 def test_self_referential_pointer(cs: cstruct) -> None:
@@ -167,6 +297,55 @@ def test_self_referential_pointer_string(cs: cstruct) -> None:
 
     assert issubclass(Node.__members__["next"].type, Pointer)
     assert Node.__members__["next"].type.__type__ is Node
+
+
+def test_cdef_pointer_to_array(cs: cstruct) -> None:
+    """Test that a pointer to an array is rendered, although C only has a name for that type if there's a typedef."""
+
+    class Example(Struct, cs=cs):
+        a: pointer[cs.uint8[4]]
+
+    assert Example.cdef(recursive=True) == "struct Example {\n    uint8[4] *a;\n};"
+
+
+def test_copy_options(cs: cstruct) -> None:
+    """Test that a structure can be copied if its parent only has options, which isn't a type of the instance."""
+
+    class Options(Struct, cs=cs, align=True):
+        pass
+
+    class Example(Options):
+        a: uint8
+        b: uint32
+
+    copy = cs.copy(endian=">")
+    assert copy.Example.__size__ == 8
+    assert copy.Example(b"\x01\x00\x00\x00\x00\x00\x00\x02").b == 2
+
+
+def test_copy_super(cs: cstruct) -> None:
+    """Test that the methods of a structure can use ``super()`` in a copy, also if they're decorated."""
+
+    class Base(Struct, cs=cs):
+        a: uint8
+
+        def method(self) -> int:
+            return self.a
+
+    class Child(Base):
+        b: uint8
+
+        def method(self) -> int:
+            return super().method() + self.b
+
+        @cached_property
+        def cached(self) -> int:
+            return super().method()
+
+    copy = cs.copy()
+    obj = copy.Child(b"\x01\x02")
+    assert obj.method() == 3
+    assert obj.cached == 1
 
 
 def test_copy(cs: cstruct) -> None:
@@ -190,9 +369,9 @@ def test_copy(cs: cstruct) -> None:
     assert cs_copy.Node.__members__["next"].type.__type__ is cs_copy.Node
     assert cs_copy.Node(b"\x02\x00\x00\x00" + b"\x00" * 8).double() == 4
 
-    # A subclass is a subclass of the copy of its parent
-    assert cs_copy.Extended.__bases__ == (cs_copy.Node,)
-    assert Extended.__bases__ == (Node,)
+    # The copy of a subclass is a subclass of the copy of its parent
+    assert issubclass(cs_copy.Extended, cs_copy.Node)
+    assert not issubclass(Extended, cs_copy.Node)
 
 
 def test_self_referential_embed(cs: cstruct) -> None:

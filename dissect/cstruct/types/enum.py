@@ -60,7 +60,16 @@ class EnumMetaType(EnumMeta, MetaType):
         if not issubclass(type_, int):
             raise DefinitionError("Enum can only be created from int type")
 
-        enum_cls = super().__call__(name, *args, **kwargs)
+        try:
+            enum_cls = super().__call__(name, *args, **kwargs)
+        except (TypeError, ValueError) as e:
+            # E.g. for a member named mro, which is a method of every class
+            raise DefinitionError(f"Invalid enum: {e}") from None
+
+        # Python leaves out members with some names, e.g. __name__
+        if reserved := [member for member in args[0] if member not in enum_cls.__members__]:
+            raise DefinitionError(f"Invalid enum: member name {reserved[0]!r} is reserved")
+
         enum_cls.__cs__ = cs
         enum_cls.__original__ = enum_cls
         enum_cls.__type__ = type_
