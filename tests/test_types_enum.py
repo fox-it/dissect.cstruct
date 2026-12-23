@@ -451,6 +451,15 @@ def test_enum_reference_own_member(cs: cstruct, compiled: bool) -> None:
     assert cs.test.C == 4
 
 
+@pytest.mark.parametrize("name", ["mro", "_name_", "__name__", "_missing_", "_order_"])
+def test_enum_reserved_name(cs: cstruct, name: str) -> None:
+    """Test that a member name that Python doesn't allow, or leaves out without an error, is an error at its line."""
+    with pytest.raises(DefinitionError, match=r"^line 1: Invalid enum: "):
+        cs.load(f"enum test {{ {name} = 1 }};")
+
+    assert "test" not in cs.types
+
+
 def test_enum_default(cs: cstruct) -> None:
     cdef = """
     enum test {
