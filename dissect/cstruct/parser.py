@@ -359,10 +359,7 @@ class CStyleParser(Parser):
                     raise self._located(e, start_token) from e
             else:
                 # struct typename ... (type reference)
-                try:
-                    return self.cs.resolve(name)
-                except ResolveError as e:
-                    raise self._located(e, start_token) from e
+                return self._resolve(name, start_token)
 
         try:
             # Parse body
@@ -426,10 +423,7 @@ class CStyleParser(Parser):
 
             if not self._at(TokenType.LBRACE, TokenType.COLON):
                 # enum name ... (type reference)
-                try:
-                    return self.cs.resolve(name)
-                except ResolveError as e:
-                    raise self._located(e, start_token) from e
+                return self._resolve(name, start_token)
 
         # Optional base type
         base_type_str = "uint32"
@@ -439,10 +433,7 @@ class CStyleParser(Parser):
                 parts.append(token.value)
             base_type_str = " ".join(parts)
 
-        try:
-            base_type = self.cs.resolve(base_type_str)
-        except ResolveError as e:
-            raise self._located(e, start_token) from e
+        base_type = self._resolve(base_type_str, start_token)
 
         self._expect(TokenType.LBRACE)
 
@@ -606,6 +597,13 @@ class CStyleParser(Parser):
 
     # Type resolution
 
+    def _resolve(self, name: str, token: Token) -> type[BaseType]:
+        """Resolve a type name. The token is the one to show in an error."""
+        try:
+            return self.cs.resolve(name)
+        except ResolveError as e:
+            raise self._located(e, token) from e
+
     def _parse_type_spec(self) -> type[BaseType]:
         """Parse a type specifier, handling multi-word types like ``unsigned long long``.
 
@@ -653,7 +651,4 @@ class CStyleParser(Parser):
             else:
                 break
 
-        try:
-            return self.cs.resolve(" ".join(parts))
-        except ResolveError as e:
-            raise self._located(e, first) from e
+        return self._resolve(" ".join(parts), first)

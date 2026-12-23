@@ -13,8 +13,6 @@ if TYPE_CHECKING:
     from dissect.cstruct.lexer import Token
     from dissect.cstruct.types import BaseType
 
-_MISSING = object()
-
 BINARY_OPERATORS: dict[TokenType, Callable[[int, int], int]] = {
     TokenType.PIPE: lambda a, b: a | b,
     TokenType.CARET: lambda a, b: a ^ b,
@@ -106,24 +104,19 @@ FUNCTIONS: dict[TokenType, Callable[..., int]] = {
 
 def _identifier(cs: cstruct, context: dict[str, Any], ident: str) -> int:
     """Resolve an identifier to an integer value."""
-    obj = None
-    for i, part in enumerate(ident.split(".")):
-        if i == 0:
-            if part in context:
-                obj = context[part]
-            elif part in cs.consts:
-                obj = cs.consts[part]
-            elif part in cs.types:
-                obj = cs.types[part]
-            else:
-                raise UnknownIdentifierError(f"Unknown identifier: '{ident}'")
-        else:
-            obj = obj.get(part, _MISSING) if isinstance(obj, dict) else getattr(obj, part, _MISSING)
-            if obj is _MISSING:
-                raise UnknownIdentifierError(f"Unknown identifier: '{ident}'")
+    name, *attrs = ident.split(".")
+    if name in context:
+        obj = context[name]
+    elif name in cs.consts:
+        obj = cs.consts[name]
+    else:
+        obj = cs.types.get(name)
 
+    for attr in attrs:
+        obj = obj.get(attr) if isinstance(obj, dict) else getattr(obj, attr, None)
+
+    # A field is None in the context until the structure is read
     if obj is None:
-        # A field has no value until the structure is read
         raise UnknownIdentifierError(f"Unknown identifier: '{ident}'")
 
     try:
