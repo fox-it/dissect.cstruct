@@ -90,11 +90,13 @@ def test_struct_variables(cs: cstruct) -> None:
         ("struct a { uint8 x; } , b;", "line 1: expected ;, got ,"),
         (
             "struct a { uint8 x; } b,;",
-            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or TYPEDEF, got ;",
+            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or FLAG or TYPEDEF, "
+            "got ;",
         ),
         (
             "struct a { uint8 x; } *;",
-            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or TYPEDEF, got ;",
+            "line 1: expected one of IDENTIFIER or SIZEOF or OFFSETOF or STRUCT or UNION or ENUM or FLAG or TYPEDEF, "
+            "got ;",
         ),
         ("struct a { uint8 x; } b[2;", "line 1: expected ], got end of input"),
         ("struct a { uint8 x; } b : 4;", "line 1: variables cannot have bitfields"),
@@ -499,7 +501,7 @@ def test_define_flag_value(cs: cstruct) -> None:
 
 
 def test_flag_name(cs: cstruct) -> None:
-    """Test that ``flag`` can be the name of anything, because it isn't a keyword in C."""
+    """Test that ``flag`` is only a keyword at the start of a type, and can be a name everywhere else."""
     cdef = """
     #define flag 1
     #ifdef flag
@@ -510,16 +512,17 @@ def test_flag_name(cs: cstruct) -> None:
     #endif
     #undef flag
 
-    typedef flag flag_t;
+    typedef struct flag flag_t;
 
     enum names { flag, other };
+    flag perms : uint8 { READ };
 
     struct test {
-        flag a;
-        flag flag;
-        flag *b[sizeof(flag *)];
-        flag : uint8 { X } c;
-    };
+        struct flag a;
+        flag perms flag;
+        flag : uint8 { X } b;
+        char c[sizeof(struct flag *)];
+    } flag;
     """
     cs.load(cdef)
 
@@ -528,8 +531,9 @@ def test_flag_name(cs: cstruct) -> None:
     assert cs.flag_t is cs.flag
     assert cs.names.flag == 0
     assert cs.test.__members__["a"].type is cs.flag
-    assert cs.test.__members__["flag"].type is cs.flag
-    assert issubclass(cs.test.__members__["c"].type, Flag)
+    assert cs.test.__members__["flag"].type is cs.perms
+    assert issubclass(cs.test.__members__["b"].type, Flag)
+    assert cs.test.__members__["c"].type.__size__ == 8
 
 
 def test_undef(cs: cstruct) -> None:

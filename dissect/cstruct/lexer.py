@@ -31,6 +31,7 @@ class TokenType(enum.Enum):
     STRUCT = "STRUCT"
     UNION = "UNION"
     ENUM = "ENUM"
+    FLAG = "FLAG"
     TYPEDEF = "TYPEDEF"
     SIZEOF = "SIZEOF"
     OFFSETOF = "OFFSETOF"
@@ -93,6 +94,7 @@ _C_KEYWORDS = {
     "struct": TokenType.STRUCT,
     "union": TokenType.UNION,
     "enum": TokenType.ENUM,
+    "flag": TokenType.FLAG,
     "typedef": TokenType.TYPEDEF,
 }
 
@@ -140,6 +142,8 @@ _RE_CONDITIONAL = re.compile(
 
 # A tuple, so that an error lists them in the same order every time
 IDENTIFIER_TYPES = (TokenType.IDENTIFIER, *_C_KEYWORDS.values())
+# The word flag starts a type like enum does, but it's not a keyword in C, so it can be a name everywhere else
+NAME_TYPES = (TokenType.IDENTIFIER, TokenType.FLAG)
 
 
 def tokenize(data: str) -> list[Token]:
@@ -485,8 +489,7 @@ class Lexer:
 
             elif ch == "-" and (
                 not self._tokens
-                or self._tokens[-1].type
-                not in (TokenType.IDENTIFIER, TokenType.NUMBER, TokenType.RPAREN, TokenType.RBRACKET)
+                or self._tokens[-1].type not in (*NAME_TYPES, TokenType.NUMBER, TokenType.RPAREN, TokenType.RBRACKET)
             ):
                 self._emit(TokenType.UNARY_MINUS, self._take(), line, col)
 

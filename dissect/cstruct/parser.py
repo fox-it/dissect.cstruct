@@ -17,6 +17,7 @@ from dissect.cstruct.expression import Expression
 from dissect.cstruct.lexer import (
     CONDITIONAL_TYPES,
     IDENTIFIER_TYPES,
+    NAME_TYPES,
     Lexer,
     TokenCursor,
     TokenType,
@@ -166,7 +167,7 @@ class CStyleParser(Parser):
                 type_ = self._parse_struct_or_union()
 
                 # Skip variable declarations after struct/union definitions
-                has_variable = self._at(TokenType.IDENTIFIER, TokenType.STAR)
+                has_variable = self._at(*NAME_TYPES, TokenType.STAR)
                 while has_variable:
                     _, _, bits = self._parse_field_name(type_)
                     if bits is not None:
@@ -176,7 +177,7 @@ class CStyleParser(Parser):
                     has_variable = self._match(TokenType.COMMA)
 
                 self._expect(TokenType.SEMICOLON)
-            elif self._at_enum_or_flag():
+            elif token.type in (TokenType.ENUM, TokenType.FLAG):
                 self._parse_enum_or_flag()
                 self._expect(TokenType.SEMICOLON)
             else:
@@ -297,7 +298,7 @@ class CStyleParser(Parser):
         base_type = self._parse_type_spec()
 
         # Parse one or more typedef names with modifiers (pointers, arrays)
-        while self._at(TokenType.IDENTIFIER, TokenType.STAR):
+        while self._at(*NAME_TYPES, TokenType.STAR):
             start_token = self._current()
             type_, name, bits = self._parse_field_name(base_type)
             if bits is not None:
@@ -345,10 +346,10 @@ class CStyleParser(Parser):
         name = None
 
         if not self._at(TokenType.LBRACE):
-            if not self._at(TokenType.IDENTIFIER):
+            if not self._at(*NAME_TYPES):
                 raise self._error("expected struct name or '{'", token=start_token)
 
-            name = self._expect_name(TokenType.IDENTIFIER).value
+            name = self._expect_name(*NAME_TYPES).value
 
             # struct name { ... }
             if self._at(TokenType.LBRACE):
@@ -434,31 +435,15 @@ class CStyleParser(Parser):
 
         return attrs
 
-    def _at_enum_or_flag(self) -> bool:
-        """Return whether the current token starts an enum or flag definition or reference."""
-        if self._current().value != "flag":
-            return self._at(TokenType.ENUM)
-
-        # The word flag isn't a keyword in C, so it can also be the name of a type, e.g. `flag field;`
-        # It's a reference if a type name and another name follow, e.g. `flag name field;`
-        if self._peek(1).type == TokenType.IDENTIFIER and self._peek(2).type in (TokenType.IDENTIFIER, TokenType.STAR):
-            return True
-
-        # It's a definition if a body follows, e.g. `flag name : uint8 {`
-        offset = 1
-        while self._peek(offset).type in (TokenType.IDENTIFIER, TokenType.COLON):
-            offset += 1
-        return self._peek(offset).type == TokenType.LBRACE
-
     def _parse_enum_or_flag(self) -> type[Enum | Flag]:
         """Parse an enum or flag definition, or a reference to one, e.g. ``enum name``."""
-        start_token = self._take()
+        start_token = self._expect(TokenType.ENUM, TokenType.FLAG)
 
-        is_flag = start_token.type != TokenType.ENUM
+        is_flag = start_token.type == TokenType.FLAG
 
         name = None
-        if self._at(TokenType.IDENTIFIER):
-            name = self._expect_name(TokenType.IDENTIFIER).value
+        if self._at(*NAME_TYPES):
+            name = self._expect_name(*NAME_TYPES).value
 
             if not self._at(TokenType.LBRACE, TokenType.COLON):
                 # enum name ... (type reference)
@@ -486,7 +471,7 @@ class CStyleParser(Parser):
 
             # For historical reasons, we allow enum/flag member names to start with a digit
             # E.g. `32BIT`, which the lexer gives as a number
-            member_name = self._expect_name(TokenType.NUMBER, TokenType.IDENTIFIER).value
+            member_name = self._expect_name(TokenType.NUMBER, *NAME_TYPES).value
 
             if self._match(TokenType.EQUALS):
                 # A directive also ends the value, e.g. #endif after the last member without a comma
@@ -666,7 +651,7 @@ class CStyleParser(Parser):
         if first.type in (TokenType.STRUCT, TokenType.UNION):
             return self._parse_struct_or_union()
 
-        if self._at_enum_or_flag():
+        if first.type in (TokenType.ENUM, TokenType.FLAG):
             return self._parse_enum_or_flag()
 
         # Otherwise, accumulate identifiers for the type specifier until we hit a non-identifier or a field delimiter
@@ -694,7 +679,7 @@ class CStyleParser(Parser):
                 # Field name starts with * (pointer). This identifier is the last type word, consume it and then stop.
                 parts.append(self._take().value)
                 break
-            elif next_after.type == TokenType.IDENTIFIER:
+            elif next_after.type in NAME_TYPES:
                 # More identifiers follow, consume this one as part of the type.
                 parts.append(self._take().value)
             else:

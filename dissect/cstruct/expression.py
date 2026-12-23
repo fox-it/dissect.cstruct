@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from dissect.cstruct.exception import DefinitionError, ExpressionParserError, UnknownIdentifierError
-from dissect.cstruct.lexer import IDENTIFIER_TYPES, Lexer, TokenCursor, TokenType, join_tokens, parse_number
+from dissect.cstruct.lexer import IDENTIFIER_TYPES, NAME_TYPES, Lexer, TokenCursor, TokenType, join_tokens, parse_number
 from dissect.cstruct.util import offsetof, sizeof
 
 if TYPE_CHECKING:
@@ -270,17 +270,14 @@ class Expression(TokenCursor):
     def _parse_type_name(self) -> tuple[str, int, list[Expression]]:
         """Parse a type name like the type of a field, e.g. ``struct header *[4]``."""
         # Types share a single namespace, so the kind of a type is optional
-        # The word flag isn't a keyword in C, so without a name after it, it's the name of a type
-        is_flag = self._current().value == "flag" and self._peek().type == TokenType.IDENTIFIER
-        if is_flag or self._at(TokenType.STRUCT, TokenType.UNION, TokenType.ENUM):
-            self._take()
+        self._match(TokenType.STRUCT, TokenType.UNION, TokenType.ENUM, TokenType.FLAG)
 
-        if not self._at(TokenType.IDENTIFIER):
+        if not self._at(*NAME_TYPES):
             raise self._error(f"expected a type name, got {self._describe(self._current())}")
 
         # E.g. unsigned long long
         parts = []
-        while token := self._match(TokenType.IDENTIFIER):
+        while token := self._match(*NAME_TYPES):
             parts.append(token.value)
 
         pointers = 0
