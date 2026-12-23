@@ -271,8 +271,8 @@ class cstruct:
             copies[type_].__original__ = type_.__original__
             return copies[type_]
 
-        # A type is registered before its subclasses, e.g. a declarative structure, so the copy of its base exists
-        bases = tuple(copies.get(base, base) for base in type_.__bases__)
+        # The bases of a structure can be structures of this instance too, e.g. for a declarative structure
+        bases = tuple(self._copy_type(base, copies) if "__fields__" in vars(base) else base for base in type_.__bases__)
 
         attrs = dict(vars(type_))
         if issubclass(type_, Structure):

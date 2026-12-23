@@ -61,8 +61,8 @@ class Field:
         # The offset of the first bit of a bit field within its storage unit
         # A bit field with a bit offset of 0 starts a new storage unit
         self.bit_offset = 0
-        # Whether a later field has the same name, e.g. the first one of uint8 _; uint8 _;. The structure only keeps the
-        # value of the last one, so this field is written as null bytes.
+        # Whether this field is written as null bytes, because the structure only keeps the value of a later field with
+        # the same name, e.g. for the first one of uint8 _; uint8 _;. A dynamic field doesn't have a size to write.
         self.discarded = False
         self.alignment = type_.__alignment__ or 1
 
@@ -170,8 +170,9 @@ class StructureMetaType(MetaType):
             else:
                 lookup[field._name] = field
 
+            field.discarded = False
             if previous := raw_lookup.get(field._name):
-                previous.discarded = True
+                previous.discarded = not previous.type.__dynamic__
             raw_lookup[field._name] = field
 
         field_names = lookup.keys()
@@ -1028,6 +1029,8 @@ def _render_declaration(type_: MetaType, name: str, known: set[MetaType] | None)
 
 def _is_anonymous(type_: MetaType) -> bool:
     """Return whether a type has no name in a definition, e.g. ``struct { ... } field;``."""
+    if issubclass(type_, BaseArray):
+        return _type_name(type_) == type_.__name__
     return type_.__anonymous__ if isinstance(type_, StructureMetaType) else not type_.__name__
 
 

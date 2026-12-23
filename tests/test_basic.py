@@ -659,6 +659,15 @@ def test_copy_subclass(cs: cstruct) -> None:
             assert obj.a == obj.extra + 1
             assert repr(obj) == f"child <Child a={obj.a:#x}>"
 
+    # The base is copied too if it's no longer registered itself
+    cs = cstruct("struct base { uint16 a; };")
+
+    class Base(cs.base):
+        pass
+
+    cs.add_type("base", Base, replace=True)
+    assert cs.copy(endian=">").base(a=b"\x00\x01").a == 1
+
 
 def test_copy_after_use(cs: cstruct) -> None:
     """Test that copying a cstruct instance works as expected, also after compilation."""

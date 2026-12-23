@@ -317,6 +317,15 @@ def test_self_referential_pointer_string(cs: cstruct) -> None:
     assert Node.__members__["next"].type.__type__ is Node
 
 
+def test_cdef_pointer_to_array(cs: cstruct) -> None:
+    """Test that a pointer to an array is rendered, although C only has a name for that type if there's a typedef."""
+
+    class Example(Struct, cs=cs):
+        a: pointer[cs.uint8[4]]
+
+    assert Example.cdef(recursive=True) == "struct Example {\n    uint8[4] *a;\n};"
+
+
 def test_copy_super(cs: cstruct) -> None:
     """Test that the methods of a structure can use ``super()`` in a copy, also if they're decorated."""
 

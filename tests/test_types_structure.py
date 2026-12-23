@@ -2000,6 +2000,14 @@ def test_structure_write_field_names(cs: cstruct, compiled: bool) -> None:
     assert bytes(cs.test(self=5, cls=6)) == b"\x00\x00\x00\x00\x05\x06"
 
 
+def test_structure_write_dynamic_duplicate_field(cs: cstruct, compiled: bool) -> None:
+    """Test that a dynamic field of which the value isn't kept raises an error, because its size isn't known."""
+    cs.load("struct test { uint8 n; uint8 _[n]; uint8 _; };", compiled=compiled)
+
+    with pytest.raises(WriteError, match=r"^Cannot write test\._: Expected a list, got uint8$"):
+        bytes(cs.test(b"\x02ab\x03"))
+
+
 def test_structure_normalized_field_name(cs: cstruct, compiled: bool) -> None:
     """Test that a field keeps its name when Python normalizes that name in code, e.g. ``ﬁx`` to ``fix``."""
     cdef = """
