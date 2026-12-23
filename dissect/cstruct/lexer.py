@@ -548,7 +548,7 @@ class Lexer:
                 self._emit(TokenType.RSHIFT, self._take(2), line, col)
 
             elif ch == "-" and (
-                self._pos == 0
+                not self._tokens
                 or self._tokens[-1].type
                 not in (TokenType.IDENTIFIER, TokenType.NUMBER, TokenType.RPAREN, TokenType.RBRACKET)
             ):
