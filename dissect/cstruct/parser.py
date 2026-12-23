@@ -395,7 +395,7 @@ class CStyleParser(Parser):
         return type
 
     def _skip_attributes(self) -> None:
-        """Skip the attributes after a structure or its names without applying them, e.g. ``__attribute__((packed))``."""
+        """Skip, and don't apply, the attributes after a structure or its names, e.g. ``__attribute__((packed))``."""
         while self._current().value == "__attribute__":
             self._take()
             self._expect(TokenType.LPAREN)
