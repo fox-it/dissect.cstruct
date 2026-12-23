@@ -97,17 +97,26 @@ class cstruct:
             "signed char": "int8",
             "unsigned char": "char",
             "short": "int16",
+            "short int": "int16",
             "signed short": "int16",
+            "signed short int": "int16",
             "unsigned short": "uint16",
+            "unsigned short int": "uint16",
             "int": "int32",
             "signed int": "int32",
             "unsigned int": "uint32",
             "long": "int32",
+            "long int": "int32",
             "signed long": "int32",
+            "signed long int": "int32",
             "unsigned long": "uint32",
+            "unsigned long int": "uint32",
             "long long": "int64",
+            "long long int": "int64",
             "signed long long": "int64",
+            "signed long long int": "int64",
             "unsigned long long": "uint64",
+            "unsigned long long int": "uint64",
 
             # Other convenience types
             "u8": "uint8",
@@ -327,6 +336,10 @@ class cstruct:
             return
         setattr(self, name, value)
 
+    def _del_attr(self, name: str) -> None:
+        if name not in _RESERVED_NAMES:
+            self.__dict__.pop(name, None)
+
     def add_type(self, name: str, type_: type[BaseType] | str, replace: bool = False) -> None:
         """Add a type or type alias.
 
@@ -415,7 +428,7 @@ class cstruct:
             KeyError: If the constant does not exist.
         """
         del self.consts[name]
-        self.__dict__.pop(name, None)
+        self._del_attr(name)
 
     def load(self, definition: str, deftype: _int | None = None, **kwargs) -> cstruct:
         """Parse structures from the given definitions using the given definition type.
@@ -729,17 +742,26 @@ class cstruct:
         # signed char: TypeAlias = int8
         # signed char: TypeAlias = char
         short: TypeAlias = int16
+        # short int: TypeAlias = int16
         # signed short: TypeAlias = int16
+        # signed short int: TypeAlias = int16
         # unsigned short: TypeAlias = uint16
+        # unsigned short int: TypeAlias = uint16
         int: TypeAlias = int32
         # signed int: TypeAlias = int32
         # unsigned int: TypeAlias = uint32
         long: TypeAlias = int32
+        # long int: TypeAlias = int32
         # signed long: TypeAlias = int32
+        # signed long int: TypeAlias = int32
         # unsigned long: TypeAlias = uint32
+        # unsigned long int: TypeAlias = uint32
         # long long: TypeAlias = int64
+        # long long int: TypeAlias = int64
         # signed long long: TypeAlias = int64
+        # signed long long int: TypeAlias = int64
         # unsigned long long: TypeAlias = uint64
+        # unsigned long long int: TypeAlias = uint64
 
         u8: TypeAlias = uint8
         u16: TypeAlias = uint16

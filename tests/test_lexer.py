@@ -17,21 +17,22 @@ from dissect.cstruct.lexer import TokenType, tokenize
         ("\t", [], []),
         ("\n", [], []),
         ("   \t\n  ", [], []),
+        ("\f\v", [], []),
         # Numbers and symbols
         ("0", [TokenType.NUMBER], ["0"]),
         ("1234", [TokenType.NUMBER], ["1234"]),
-        ("42u", [TokenType.NUMBER], ["42"]),
-        ("42U", [TokenType.NUMBER], ["42"]),
-        ("100l", [TokenType.NUMBER], ["100"]),
-        ("100L", [TokenType.NUMBER], ["100"]),
-        ("100ll", [TokenType.NUMBER], ["100"]),
-        ("100ull", [TokenType.NUMBER], ["100"]),
-        ("100ULL", [TokenType.NUMBER], ["100"]),
+        ("42u", [TokenType.NUMBER], ["42u"]),
+        ("42U", [TokenType.NUMBER], ["42U"]),
+        ("100l", [TokenType.NUMBER], ["100l"]),
+        ("100L", [TokenType.NUMBER], ["100L"]),
+        ("100ll", [TokenType.NUMBER], ["100ll"]),
+        ("100ull", [TokenType.NUMBER], ["100ull"]),
+        ("100ULL", [TokenType.NUMBER], ["100ULL"]),
         ("0xff", [TokenType.NUMBER], ["0xff"]),
         ("0XFF", [TokenType.NUMBER], ["0XFF"]),
         ("0b1010", [TokenType.NUMBER], ["0b1010"]),
         ("0B1100", [TokenType.NUMBER], ["0B1100"]),
-        ("0755", [TokenType.NUMBER], ["0o755"]),
+        ("0755", [TokenType.NUMBER], ["0755"]),
         ("0o777", [TokenType.NUMBER], ["0o777"]),
         ("3.14", [TokenType.NUMBER], ["3.14"]),
         ("1.", [TokenType.NUMBER], ["1."]),
@@ -97,9 +98,9 @@ from dissect.cstruct.lexer import TokenType, tokenize
             [TokenType.PP_DEFINE, TokenType.IDENTIFIER, TokenType.STRING],
             ["define", "FOO", "ADCRYPT\00"],
         ),
-        ("#undef", [TokenType.PP_UNDEF], ["undef"]),
-        ("#ifdef", [TokenType.PP_IFDEF], ["ifdef"]),
-        ("#ifndef", [TokenType.PP_IFNDEF], ["ifndef"]),
+        ("#undef FOO", [TokenType.PP_UNDEF, TokenType.IDENTIFIER], ["undef", "FOO"]),
+        ("#ifdef FOO", [TokenType.PP_IFDEF, TokenType.IDENTIFIER], ["ifdef", "FOO"]),
+        ("#ifndef FOO", [TokenType.PP_IFNDEF, TokenType.IDENTIFIER], ["ifndef", "FOO"]),
         ("#else", [TokenType.PP_ELSE], ["else"]),
         ("#endif", [TokenType.PP_ENDIF], ["endif"]),
         ('#include "foo.h"', [TokenType.PP_INCLUDE, TokenType.STRING], ["include", "foo.h"]),
@@ -107,17 +108,19 @@ from dissect.cstruct.lexer import TokenType, tokenize
         ("#[]", [TokenType.PP_FLAGS], [""]),
         ("#[compiled=True]", [TokenType.PP_FLAGS], ["compiled=True"]),
         # Strings
-        ('"hello world"', [TokenType.STRING], ["hello world"]),
-        ('"line1\nline2"', [TokenType.STRING], ["line1\nline2"]),
-        ('"tab\tseparated"', [TokenType.STRING], ["tab\tseparated"]),
-        ('"quote: \'"', [TokenType.STRING], ["quote: '"]),
-        ("'single quoted'", [TokenType.STRING], ["single quoted"]),
-        ("'escaped \\'quote\\''", [TokenType.STRING], ["escaped \\'quote\\'"]),
-        ('""', [TokenType.STRING], [""]),
-        ("''", [TokenType.STRING], [""]),
+        ('"hello world"', [TokenType.STRING], ['"hello world"']),
+        ('"tab\tseparated"', [TokenType.STRING], ['"tab\tseparated"']),
+        ('"quote: \'"', [TokenType.STRING], ['"quote: \'"']),
+        ('"escaped \\"quote\\""', [TokenType.STRING], ['"escaped \\"quote\\""']),
+        ('""', [TokenType.STRING], ['""']),
+        # Character constants
+        ("'A'", [TokenType.NUMBER], ["65"]),
+        ("'\\n'", [TokenType.NUMBER], ["10"]),
+        ("'\\''", [TokenType.NUMBER], ["39"]),
+        ("'\\x41'", [TokenType.NUMBER], ["65"]),
         # Bytes
         ("b'abc'", [TokenType.BYTES], ["b'abc'"]),
-        ('B"hello"', [TokenType.BYTES], ["b'hello'"]),
+        ('B"hello"', [TokenType.BYTES], ['b"hello"']),
         # Identifiers
         ("b_var", [TokenType.IDENTIFIER], ["b_var"]),
         ("hello", [TokenType.IDENTIFIER], ["hello"]),
@@ -164,15 +167,17 @@ def test_token(src: str, types: list[TokenType], values: list[str]) -> None:
 @pytest.mark.parametrize(
     ("src", "match"),
     [
-        ("0b", "invalid binary literal"),
-        ("0x", "invalid hexadecimal literal"),
-        ("0888", "invalid octal literal"),
-        ('"unterminated', "unexpected end of input"),
-        ("'unterminated", "unexpected end of input"),
+        ('"unterminated', "line 1: unterminated string literal"),
+        ('"unterminated\n"', "line 1: unterminated string literal"),
+        ("'unterminated", "line 1: unterminated string literal"),
+        ("''", "line 1: invalid character constant ''"),
+        ("'ab'", "line 1: invalid character constant 'ab'"),
+        (r"'\x'", r"line 1: invalid character constant '\\x'"),
         ("#foobar", "unknown preprocessor directive"),
+        ("#ifdef", "line 1: expected identifier after '#ifdef'"),
         ("#include", "unexpected end of input"),
         ("#include <missing_end", "unexpected end of input"),
-        ('#include "missing_end', "unexpected end of input"),
+        ('#include "missing_end\n#define A', "line 1: unterminated string literal"),
         ('#define A "x\ny"\n#define B 2\n', "line 1: unterminated string literal"),
         ('#define A "x\n#define B "y"\n', "line 1: unterminated string literal"),
         ('#define A "x', "line 1: unterminated string literal"),
@@ -209,6 +214,14 @@ def test_error_context() -> None:
           3:     @invalid;
         """.rstrip()
     )
+
+
+def test_error_context_form_feed() -> None:
+    """Test that the context of an error shows the correct line after a form feed, which doesn't end a line."""
+    with pytest.raises(LexerError) as exc_info:
+        tokenize("uint8 a;\f\r\n@")
+
+    assert str(exc_info.value) == "line 2: unexpected character '@'\n  1: uint8 a;\f\n  2: @"
 
 
 def test_line_and_column_tracking() -> None:

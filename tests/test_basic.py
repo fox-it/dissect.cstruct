@@ -198,6 +198,13 @@ def test_typedef(cs: cstruct) -> None:
     assert cs.resolve("test") == cs.uint32
 
 
+def test_load_byte_order_mark(cs: cstruct) -> None:
+    """Test that a definition can start with a byte order mark, e.g. from a UTF-8 file."""
+    cs.load("\ufeffstruct test { uint8 a; };")
+
+    assert cs.test(b"\x01").a == 1
+
+
 def test_config_flag_nocompile(cs: cstruct, compiled: bool) -> None:
     cdef = """
     struct compiled_global

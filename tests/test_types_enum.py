@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from dissect.cstruct.dump import dumps
-from dissect.cstruct.exception import DefinitionError
+from dissect.cstruct.exception import DefinitionError, ParserError, ResolveError
 from dissect.cstruct.types.flag import Flag
 from tests.util import verify_compiled
 
@@ -458,6 +458,85 @@ def test_enum_reference_own_member(cs: cstruct, compiled: bool) -> None:
     assert cs.test.A == 0
     assert cs.test.B == 3
     assert cs.test.C == 4
+
+
+def test_enum_member_values(cs: cstruct) -> None:
+    """Test that a value can refer to constants and members before it, and that a character is a number."""
+    cdef = """
+    #define OFFSET 6
+    enum test {
+        a = 1,
+        b = a,
+        c = b + OFFSET,
+        d = 'a',
+        e = 'a' + 1
+    };
+    """
+    cs.load(cdef)
+
+    assert {name: member.value for name, member in cs.test.__members__.items()} == {
+        "a": 1,
+        "b": 1,
+        "c": 7,
+        "d": 97,
+        "e": 98,
+    }
+
+    with pytest.raises(ParserError, match=r"^line 1: Unmatched token: '\"a\"'"):
+        cs.load('enum test2 { a = 1, b = "a" };')
+
+
+@pytest.mark.parametrize("keyword", ["enum", "flag"])
+def test_enum_reference(cs: cstruct, compiled: bool, keyword: str) -> None:
+    """Test that a field, array, typedef and ``sizeof`` can refer to an enum or flag with its keyword."""
+    cdef = f"""
+    {keyword} color : uint8 {{ RED = 1, GREEN }};
+    typedef {keyword} color color_t;
+
+    struct test {{
+        {keyword} color  a;
+        {keyword} color  b[sizeof({keyword} color[2])];
+        {keyword} color  c : 4;
+        color_t     d : 4;
+        {keyword} color  *e;
+    }};
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+    assert cs.color_t is cs.color
+
+    obj = cs.test(b"\x01\x02\x01\x12" + bytes(8))
+    assert obj.a is cs.color.RED
+    assert obj.b == [cs.color.GREEN, cs.color.RED]
+    assert obj.c is cs.color.GREEN
+    assert obj.d is cs.color.RED
+
+    with pytest.raises(ResolveError, match=r"^line 1: Unknown type unknown"):
+        cs.load(f"struct test2 {{ {keyword} unknown a; }};")
+
+
+@pytest.mark.parametrize(
+    "definition", ["enum test {}", "flag test {}", "enum {}", "enum test {\n#ifdef A\nB\n#endif\n}"]
+)
+def test_enum_without_members(cs: cstruct, definition: str) -> None:
+    """Test that an enum or flag needs at least one member, like in C."""
+    line = definition.count("\n") + 1
+    with pytest.raises(ParserError, match=f"^line {line}: expected at least one member"):
+        cs.load(f"{definition};")
+
+    assert "test" not in cs.types
+
+
+def test_enum_attributes(cs: cstruct) -> None:
+    """Test that an enum can have attributes, except ``packed``, because that changes its size."""
+    cs.load("enum test { A } __attribute__((unused)); typedef enum { B } __attribute__((unused)) test2;")
+    assert cs.test.__size__ == cs.test2.__size__ == 4
+
+    with pytest.raises(
+        ParserError, match=r"^line 1: a packed enum is unsupported, use e.g. 'enum name : uint8' instead"
+    ):
+        cs.load("typedef enum { A } __attribute__((packed)) test3;")
 
 
 def test_enum_default(cs: cstruct) -> None:
