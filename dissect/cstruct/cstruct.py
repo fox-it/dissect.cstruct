@@ -272,7 +272,7 @@ class cstruct:
             return copies[type_]
 
         # The bases can be types of this instance too, e.g. for a subclass of a declarative structure
-        bases = tuple(self._copy_type(base, copies) if "__cs__" in vars(base) else base for base in type_.__bases__)
+        bases = tuple(self._copy_type(base, copies) if "__size__" in vars(base) else base for base in type_.__bases__)
         attrs = dict(vars(type_))
 
         if issubclass(type_, Structure):

@@ -308,6 +308,21 @@ def test_cdef_pointer_to_array(cs: cstruct) -> None:
     assert Example.cdef(recursive=True) == "struct Example {\n    uint8[4] *a;\n};"
 
 
+def test_copy_options(cs: cstruct) -> None:
+    """Test that a structure can be copied if its parent only has options, which isn't a type of the instance."""
+
+    class Options(Struct, cs=cs, align=True):
+        pass
+
+    class Example(Options):
+        a: uint8
+        b: uint32
+
+    copy = cs.copy(endian=">")
+    assert copy.Example.__size__ == 8
+    assert copy.Example(b"\x01\x00\x00\x00\x00\x00\x00\x02").b == 2
+
+
 def test_copy_super(cs: cstruct) -> None:
     """Test that the methods of a structure can use ``super()`` in a copy, also if they're decorated."""
 
