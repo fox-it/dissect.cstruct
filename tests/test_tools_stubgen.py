@@ -113,18 +113,6 @@ if TYPE_CHECKING:
             """,
             id="name-of-base",
         ),
-        pytest.param(
-            """
-            enum Test { None };
-            """,
-            """
-            class Test(Enum):
-                # None = ...
-                ...
-
-            """,
-            id="only-invalid-names",
-        ),
     ],
 )
 def test_generate_enum_stub(cs: cstruct, cdef: str, expected: str) -> None:

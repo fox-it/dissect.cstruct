@@ -97,7 +97,7 @@ class StructureMetaType(MetaType):
     # Internal
     __align__: bool
     __packed__ = False  # Whether the fields are not aligned, even if __align__ is set
-    __aligned__ = 0  # The minimum alignment
+    __min_alignment__ = 0
     __anonymous__: bool
     __updating__ = False
     __compiled__ = False
@@ -211,7 +211,7 @@ class StructureMetaType(MetaType):
         # The current offset, set to None if we become dynamic
         offset = 0
         # The current alignment for this structure
-        alignment = cls.__aligned__
+        alignment = cls.__min_alignment__
 
         # The type of the current storage unit of bit fields
         bits_type = None
@@ -673,7 +673,7 @@ class UnionMetaType(StructureMetaType):
 
     def _calculate_size_and_offsets(cls, fields: list[Field], align: bool = False) -> tuple[int | None, int]:
         size = 0
-        alignment = cls.__aligned__
+        alignment = cls.__min_alignment__
 
         for field in fields:
             if size is not None:
