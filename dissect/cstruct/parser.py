@@ -26,6 +26,8 @@ from dissect.cstruct.lexer import (
 from dissect.cstruct.types import BaseArray, BaseType, Enum, Field, Flag, Structure
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from dissect.cstruct import cstruct
     from dissect.cstruct.lexer import Token
     from dissect.cstruct.types import BaseType
@@ -528,7 +530,7 @@ class CStyleParser(Parser):
             # Handle multiple fields declared in the same line, e.g., `int x, y, z;` or `struct { ... } a, b;`
             # Each name starts from the base type, e.g. b is a char * in `char *a, *b;`, not a char **
             while has_name:
-                type_, name, bits = self._parse_field_name(base_type)
+                type_, name, bits = self._parse_field_name(base_type, fields)
                 fields.append(Field(name, type_, bits))
 
                 has_name = self._match(TokenType.COMMA)
@@ -537,8 +539,13 @@ class CStyleParser(Parser):
 
         return fields
 
-    def _parse_field_name(self, base_type: type[BaseType]) -> tuple[type[BaseType], str, int | None]:
-        """Parses ``'*'* IDENTIFIER ('[' expr? ']')* (':' NUMBER)?``."""
+    def _parse_field_name(
+        self, base_type: type[BaseType], fields: Iterable[Field] = ()
+    ) -> tuple[type[BaseType], str, int | None]:
+        """Parses ``'*'* IDENTIFIER ('[' expr? ']')* (':' NUMBER)?``.
+
+        ``fields`` are the fields before this one, which an array size can refer to.
+        """
         type_ = base_type
 
         # Pointer stars
@@ -549,7 +556,7 @@ class CStyleParser(Parser):
         name = self._expect_name(*IDENTIFIER_TYPES).value
 
         # Array dimensions
-        type_ = self._parse_array_dimensions(type_)
+        type_ = self._parse_array_dimensions(type_, fields)
 
         # Bitfield
         bits = None
@@ -563,7 +570,7 @@ class CStyleParser(Parser):
 
         return type_, name.strip(), bits
 
-    def _parse_array_dimensions(self, base_type: type[BaseType]) -> type[BaseType]:
+    def _parse_array_dimensions(self, base_type: type[BaseType], fields: Iterable[Field]) -> type[BaseType]:
         """Parse array dimensions following a field name, e.g., ``field[10][20]``."""
         start_token = self._current()
         dimensions: list[int | Expression] = []
@@ -576,7 +583,9 @@ class CStyleParser(Parser):
             if tokens:
                 try:
                     count = Expression(join_tokens(tokens))
-                    count = count.evaluate(self.cs)
+                    # A field takes precedence over a constant or type with the same name, e.g. n in
+                    # `#define n 3` and `struct { uint8 n; char d[n]; }`
+                    count = count.evaluate(self.cs, {field._name: None for field in fields})
                 except UnknownIdentifierError:
                     # The size refers to a field, so it's evaluated when reading the structure
                     pass

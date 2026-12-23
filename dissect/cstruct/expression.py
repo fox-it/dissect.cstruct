@@ -122,6 +122,10 @@ def _identifier(cs: cstruct, context: dict[str, Any], ident: str) -> int:
             if obj is _MISSING:
                 raise UnknownIdentifierError(f"Unknown identifier: '{ident}'")
 
+    if obj is None:
+        # A field has no value until the structure is read
+        raise UnknownIdentifierError(f"Unknown identifier: '{ident}'")
+
     try:
         return int(obj)
     except (ValueError, TypeError):
@@ -222,12 +226,13 @@ class Expression(TokenCursor):
     def _error(self, msg: str, *, token: Token | None = None) -> ExpressionParserError:
         return ExpressionParserError(msg)
 
-    def evaluate(self, cs: cstruct, context: dict[str, int] | None = None) -> int:
+    def evaluate(self, cs: cstruct, context: dict[str, int | None] | None = None) -> int:
         """Evaluates an expression.
 
         Args:
             cs: The cstruct instance to evaluate against.
-            context: The context to evaluate against.
+            context: The values of fields or enum members by name, or ``None`` for a value that isn't known yet.
+                     They take precedence over constants and types with the same name.
         """
         return self._run(_Evaluator(cs, context or {}))
 
