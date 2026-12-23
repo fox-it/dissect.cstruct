@@ -92,7 +92,8 @@ class CStyleParser(Parser):
         """Parse C-like definitions from the input data."""
         self.reset()
 
-        data = _join_line_continuations(data)
+        # A file can start with a byte order mark
+        data = _join_line_continuations(data.removeprefix("\ufeff"))
 
         # Keep a reference for error messages
         self._data = data

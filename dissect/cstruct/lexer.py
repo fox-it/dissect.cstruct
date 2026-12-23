@@ -125,7 +125,7 @@ _SINGLE_CHARS = {
 
 # Like in C, a name can have letters of any language, e.g. café, so it matches every letter that str.isalpha() matches
 _RE_IDENTIFIER = re.compile(r"[^\W\d][\w.]*")
-_RE_WHITESPACE = re.compile(r"[ \t\r\n]+")
+_RE_WHITESPACE = re.compile(r"[ \t\r\n\f\v]+")
 _RE_DEFINE_LITERAL = re.compile(r"""(["'])(?:\\.|(?!\1)[^\\\n])*\1""")
 _COMMENT = r"/\*(?:[^*]|\*(?!/))*\*/"
 # A conditional directive at the start of a line, or a comment or string, which can hold the text of one
@@ -151,7 +151,7 @@ def tokenize(data: str) -> list[Token]:
 def format_error_context(data: str, lineno: int, window: int = 1) -> str:
     """Format a snippet of the input data around a given line number for error messages."""
     start = max(0, lineno - window - 2)
-    context = data.splitlines()[start:lineno]
+    context = re.split(r"\r?\n", data)[start:lineno]
     no_len = len(str(lineno)) + 2
     return "\n".join(f"{start + i + 1:>{no_len}}: {line}" for i, line in enumerate(context))
 

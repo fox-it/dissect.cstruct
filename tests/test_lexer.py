@@ -17,6 +17,7 @@ from dissect.cstruct.lexer import TokenType, tokenize
         ("\t", [], []),
         ("\n", [], []),
         ("   \t\n  ", [], []),
+        ("\f\v", [], []),
         # Numbers and symbols
         ("0", [TokenType.NUMBER], ["0"]),
         ("1234", [TokenType.NUMBER], ["1234"]),
@@ -210,6 +211,14 @@ def test_error_context() -> None:
           3:     @invalid;
         """.rstrip()
     )
+
+
+def test_error_context_form_feed() -> None:
+    """Test that the context of an error shows the correct line after a form feed, which doesn't end a line."""
+    with pytest.raises(LexerError) as exc_info:
+        tokenize("uint8 a;\f\r\n@")
+
+    assert str(exc_info.value) == "line 2: unexpected character '@'\n  1: uint8 a;\f\n  2: @"
 
 
 def test_line_and_column_tracking() -> None:
