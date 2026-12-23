@@ -315,7 +315,7 @@ class StructureMetaType(MetaType):
             # A bit field that shares a storage unit is already aligned
             if cls.__align__ and field_offset is None and not (field.bits and field.bit_offset):
                 # Previous field was dynamically sized and we need to align
-                offset += -offset & (field.alignment - 1)
+                offset += (struct_start - offset) & (field.alignment - 1)
                 stream.seek(offset)
 
             if field.bits:
@@ -338,8 +338,8 @@ class StructureMetaType(MetaType):
                 sizes[field._name] = stream.tell() - offset
 
         if cls.__align__:
-            # Align the stream
-            stream.seek(-stream.tell() & (cls.__alignment__ - 1), io.SEEK_CUR)
+            # Add the tail padding
+            stream.seek((struct_start - stream.tell()) & (cls.__alignment__ - 1), io.SEEK_CUR)
 
         if (construct := cls.__construct__) is not None:
             # This bypasses the __init__ method
@@ -385,7 +385,7 @@ class StructureMetaType(MetaType):
             # A bit field that shares a storage unit is already aligned
             if cls.__align__ and field.offset is None and not shares_unit:
                 # Previous field was dynamically sized and we need to align
-                align_pad = -offset & (field.alignment - 1)
+                align_pad = (struct_start - offset) & (field.alignment - 1)
                 stream.write(b"\x00" * align_pad)
                 offset += align_pad
 
@@ -415,8 +415,8 @@ class StructureMetaType(MetaType):
             _write_unit(stream, unit_type, unit, endian)
 
         if cls.__align__:
-            # Align the stream
-            stream.write(b"\x00" * (-stream.tell() & (cls.__alignment__ - 1)))
+            # Add the tail padding
+            stream.write(b"\x00" * ((struct_start - stream.tell()) & (cls.__alignment__ - 1)))
 
         return stream.tell() - struct_start
 

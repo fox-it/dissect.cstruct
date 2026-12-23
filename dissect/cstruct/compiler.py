@@ -475,7 +475,8 @@ class _ReadSourceGenerator(_SourceGenerator):
                 current_offset = field.offset
 
             if self.align and field.offset is None:
-                yield f"stream.seek(-stream.tell() & ({field.alignment} - 1), {io.SEEK_CUR})"
+                self._uses_start = True
+                yield f"stream.seek((start - stream.tell()) & ({field.alignment} - 1), {io.SEEK_CUR})"
 
         for field in self.fields:
             field_type = field.type
@@ -539,7 +540,8 @@ class _ReadSourceGenerator(_SourceGenerator):
         yield from flush()
 
         if self.align:
-            yield f"stream.seek(-stream.tell() & (cls.__alignment__ - 1), {io.SEEK_CUR})"
+            self._uses_start = True
+            yield f"stream.seek((start - stream.tell()) & (cls.__alignment__ - 1), {io.SEEK_CUR})"
 
     def _generate_field_source(self, field: Field) -> Iterator[str]:
         """Generate the code for reading and assigning a field."""
@@ -892,7 +894,8 @@ class _WriteSourceGenerator(_SourceGenerator):
                     current_offset = field.offset
 
             if self.align and field.offset is None:
-                yield f'stream.write(b"\\x00" * (-stream.tell() & ({field.alignment} - 1)))'
+                self._uses_start = True
+                yield f'stream.write(b"\\x00" * ((start - stream.tell()) & ({field.alignment} - 1)))'
 
         for field in self.fields:
             if not field.bits and current_bits:
@@ -939,10 +942,6 @@ class _WriteSourceGenerator(_SourceGenerator):
                 yield from align_to_field(field)
                 yield from self._generate_field_source(field)
 
-                # An aligned structure writes more than its size if the stream isn't aligned
-                if self.align:
-                    size = None
-
             if current_offset is not None:
                 current_offset = None if size is None else current_offset + size
 
@@ -950,7 +949,7 @@ class _WriteSourceGenerator(_SourceGenerator):
 
         if self.align:
             self._uses_start = True
-            yield 'stream.write(b"\\x00" * (-stream.tell() & (cls.__alignment__ - 1)))'
+            yield 'stream.write(b"\\x00" * ((start - stream.tell()) & (cls.__alignment__ - 1)))'
 
         yield "return stream.tell() - start" if self._uses_start else f"return {current_offset}"
 

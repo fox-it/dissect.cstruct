@@ -916,7 +916,7 @@ def test_generate_union_write(cs: cstruct) -> None:
 
 
 def test_generate_align_write(cs: cstruct) -> None:
-    """Test the generated code of an aligned structure, which pads to the position in the stream."""
+    """Test the generated code of an aligned structure, which pads relative to the start of the structure."""
     cdef = """
     struct test {
         uint8   n;
@@ -947,7 +947,7 @@ def test_generate_align_write(cs: cstruct) -> None:
                 e._cstruct_breadcrumbs = '.a' + _getattr(e, '_cstruct_breadcrumbs', '')
                 raise
 
-            stream.write(b"\x00" * (-stream.tell() & (4 - 1)))
+            stream.write(b"\x00" * ((start - stream.tell()) & (4 - 1)))
 
             try:
                 buf = _pack1[endian](data.b)
@@ -955,7 +955,7 @@ def test_generate_align_write(cs: cstruct) -> None:
                 buf = _pack1[endian](_or_default(data.b, _type2))
             stream.write(buf)
 
-            stream.write(b"\x00" * (-stream.tell() & (cls.__alignment__ - 1)))
+            stream.write(b"\x00" * ((start - stream.tell()) & (cls.__alignment__ - 1)))
             return stream.tell() - start
         except (OSError, _DefinitionError):
             raise
