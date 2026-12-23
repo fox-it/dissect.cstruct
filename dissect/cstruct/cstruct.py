@@ -31,6 +31,7 @@ from dissect.cstruct.types import (
     Wchar,
 )
 from dissect.cstruct.types.base import normalize_endianness
+from dissect.cstruct.types.structure import _render_define, _render_definition
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -465,22 +466,24 @@ class cstruct:
             if name in empty.consts:
                 continue
 
-            defines.append(f"#define {name} {value!r}")
+            defines.append(_render_define(name, value))
 
         if defines:
             blocks.append("\n".join(defines))
 
+        # A nested type is defined where it's first used, e.g. struct inner in struct outer { struct inner { ... } a; };
+        known = set()
         for name, typedef in self.types.items():
             if name in empty.types or not isinstance(typedef, type):
                 continue
 
-            if not issubclass(typedef, (Structure, Enum, Flag)):
+            if not issubclass(typedef, (Structure, Enum, Flag, BaseArray)):
                 continue
 
-            if typedef.__name__ == name:
-                blocks.append(typedef.cdef())
-            else:
-                blocks.append(f"typedef {typedef.__name__} {name};")
+            if typedef.__name__ == name and typedef in known:
+                continue
+
+            blocks.append(_render_definition(typedef, name, known))
 
         return "\n\n".join(blocks)
 

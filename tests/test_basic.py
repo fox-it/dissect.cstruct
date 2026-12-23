@@ -769,6 +769,98 @@ def test_cdef_defines(cs: cstruct) -> None:
 
 
 @pytest.mark.parametrize(
+    ("cdef", "expected"),
+    [
+        pytest.param(
+            "typedef enum : uint8 { RED = 1, GREEN } Color;",
+            """\
+            #define RED 1
+            #define GREEN 2
+
+            enum Color : uint8 {
+                RED = 1,
+                GREEN = 2,
+            };""",
+            id="anonymous-enum-constants",
+        ),
+        pytest.param(
+            "struct test { enum : uint8 { RED = 1 } a[2]; flag : uint8 { READ } *b; };",
+            """\
+            #define RED 1
+            #define READ 1
+
+            struct test {
+                enum : uint8 {
+                    RED = 1,
+                } a[2];
+                flag : uint8 {
+                    READ = 0x1,
+                } *b;
+            };""",
+            id="anonymous-enum-field",
+        ),
+        pytest.param(
+            "struct test { uint8 n; char a[0]; uint8 b; };",
+            """\
+            struct test {
+                uint8 n;
+                char a[0];
+                uint8 b;
+            };""",
+            id="zero-length-array",
+        ),
+        pytest.param(
+            """
+            struct test { struct inner { struct test *parent; enum Kind : uint8 { A } kind; } a[2]; inner *b; };
+            struct other { inner c; };
+            """,
+            """\
+            struct test {
+                struct inner {
+                    test *parent;
+                    enum Kind : uint8 {
+                        A = 0,
+                    } kind;
+                } a[2];
+                inner *b;
+            };
+
+            struct other {
+                inner c;
+            };""",
+            id="nested-names",
+        ),
+        pytest.param(
+            "typedef uint8 Key[4]; struct test { Key *a; Key b[2]; };",
+            """\
+            typedef uint8 Key[4];
+
+            struct test {
+                Key *a;
+                uint8 b[2][4];
+            };""",
+            id="pointer-to-array",
+        ),
+    ],
+)
+def test_cdef_round_trip(cs: cstruct, cdef: str, expected: str) -> None:
+    """Test that the rendered definitions can be loaded again, with the same types and constants."""
+    cs.load(cdef)
+
+    src = cs.cdef()
+    assert src == textwrap.dedent(expected)
+
+    reparsed = cstruct(src)
+    assert reparsed.cdef() == src
+    assert {name: type_.__size__ for name, type_ in reparsed.types.items()} == {
+        name: type_.__size__ for name, type_ in cs.types.items()
+    }
+    assert {name: int(value) for name, value in reparsed.consts.items()} == {
+        name: int(value) for name, value in cs.consts.items()
+    }
+
+
+@pytest.mark.parametrize(
     ("endian", "expected"),
     [
         ("<", "<"),

@@ -1415,6 +1415,24 @@ def test_cdef_recursive(cs: cstruct) -> None:
     )
 
 
+def test_cdef_recursive_array_typedef(cs: cstruct) -> None:
+    """Test that the typedef of an array that a pointer refers to is part of the result, with its own types."""
+    cs.load("struct Inner { uint32 a; }; typedef Inner Pair[2]; struct Outer { Pair *pairs; };")
+
+    assert cs.Outer.cdef(recursive=True) == dedent(
+        """\
+        struct Inner {
+            uint32 a;
+        };
+
+        typedef Inner Pair[2];
+
+        struct Outer {
+            Pair *pairs;
+        };"""
+    )
+
+
 def test_cdef_recursive_self_reference(cs: cstruct) -> None:
     cs.load("struct Node { uint32 value; Node *next; };")
 

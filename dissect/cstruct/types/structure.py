@@ -444,85 +444,46 @@ class StructureMetaType(MetaType):
             The C-style definition as a string.
         """
 
-        def _decompose(type_: MetaType) -> tuple[MetaType, int, list[int | Expression | None]]:
-            dimensions = []
-            while issubclass(type_, BaseArray):
-                dimensions.append(type_.__num_entries__)
-                type_ = type_.__type__
+        def _deps(type_: MetaType, seen: set[MetaType | str]) -> list[MetaType | str]:
+            base, _, dimensions = _decompose_type(type_)
 
-            stars = 0
-            while issubclass(type_, Pointer):
-                stars += 1
-                type_ = type_.__type__
-
-            return type_, stars, dimensions
-
-        def _deps(type_: StructureMetaType, seen: set[MetaType]) -> list[MetaType | str]:
             deps = []
-            for field in type_.__fields__:
-                base, _, dimensions = _decompose(field.type)
+            for dim in dimensions:
+                if isinstance(dim, Expression):
+                    for token in dim._tokens:
+                        if (
+                            token.type in IDENTIFIER_TYPES
+                            and token.value in cls.__cs__.consts
+                            and token.value not in seen
+                        ):
+                            deps.append(token.value)
+                            seen.add(token.value)
 
-                for dim in dimensions:
-                    if isinstance(dim, Expression):
-                        for token in dim._tokens:
-                            if (
-                                token.type in IDENTIFIER_TYPES
-                                and token.value in cls.__cs__.consts
-                                and token.value not in seen
-                            ):
-                                deps.append(token.value)
-                                seen.add(token.value)
+            if base in seen:
+                return deps
+            seen.add(base)
 
-                if isinstance(base, StructureMetaType) and base not in seen:
-                    if base.__anonymous__:
-                        # Anonymous structures are not emitted, but their dependencies are
-                        deps.extend(_deps(base, seen))
-                    else:
-                        seen.add(base)
-                        deps.extend(_deps(base, seen))
-                        deps.append(base)
+            if isinstance(base, StructureMetaType):
+                for field in base.__fields__:
+                    deps.extend(_deps(field.type, seen))
+            elif issubclass(base, BaseArray):
+                deps.extend(_deps(base, seen))
+            elif not isinstance(base, EnumMetaType):
+                return deps
 
-                elif isinstance(base, EnumMetaType) and base not in seen:
-                    seen.add(base)
-                    deps.append(base)
+            # Anonymous types are not emitted, but their dependencies are
+            if base is cls or not _is_anonymous(base):
+                deps.append(base)
 
             return deps
 
-        def _render_struct(type_: StructureMetaType, name: str) -> list[str]:
-            keyword = "union" if isinstance(type_, UnionMetaType) else "struct"
-            title = f"{keyword} {name}" if name else keyword
-
-            lines = [f"{title} {{"]
-            for field in type_.__fields__:
-                base, stars, dimensions = _decompose(field.type)
-
-                declarator = "*" * stars + (field.name or "") + "".join(f"[{dim or ''}]" for dim in dimensions)
-                if field.bits is not None:
-                    declarator = f"{declarator} : {field.bits}" if declarator else f": {field.bits}"
-
-                if isinstance(base, StructureMetaType) and base.__anonymous__:
-                    # Anonymous struct/union: inline the full definition
-                    lines.extend(f"    {line}" for line in _render_struct(base, ""))
-                    lines[-1] = f"{lines[-1]} {declarator};" if declarator else f"{lines[-1]};"
-                else:
-                    prefix = f"{base.__name__} " if declarator else base.__name__
-                    lines.append(f"    {prefix}{declarator};")
-
-            lines.append("}")
-            return lines
-
-        deps = _deps(cls, {cls}) if recursive else []
-        deps.append(cls)
-
         consts = []
         blocks = []
-        for type_ in deps:
+        for type_ in _deps(cls, set()) if recursive else [cls]:
             if isinstance(type_, str):
-                consts.append(f"#define {type_} {cls.__cs__.consts[type_]!r}")
-            elif isinstance(type_, EnumMetaType):
-                blocks.append(type_.cdef())
+                consts.append(_render_define(type_, cls.__cs__.consts[type_]))
             else:
-                blocks.append("\n".join(_render_struct(type_, type_.__name__)) + ";")
+                blocks.append(_render_definition(type_, _type_name(type_)))
 
         return ("\n".join(consts) + "\n\n" if consts else "") + ("\n\n".join(blocks) if blocks else "")
 
@@ -982,6 +943,92 @@ def asjson(obj: Structure | UnionProxy, **kwargs) -> str:
         TypeError: If ``obj`` is not a structure or union instance.
     """
     return json.dumps(asdict(obj), cls=JSONEncoder, **kwargs)
+
+
+def _decompose_type(type_: MetaType) -> tuple[MetaType, int, list[int | Expression | None]]:
+    """Return the base type, the amount of pointers and the array dimensions of the declaration of a type."""
+    dimensions = []
+    while issubclass(type_, BaseArray):
+        dimensions.append(type_.__num_entries__)
+        type_ = type_.__type__
+
+    stars = 0
+    while issubclass(type_, Pointer):
+        stars += 1
+        type_ = type_.__type__
+
+    return type_, stars, dimensions
+
+
+def _render_define(name: str, value: Any) -> str:
+    """Render a constant as a ``#define``."""
+    # The members of an anonymous enum are constants too, e.g. X of enum { X = 1 }; is 1
+    return f"#define {name} {value.value if isinstance(value, Enum) else value!r}"
+
+
+def _render_definition(type_: MetaType, name: str, known: set[MetaType] | None = None) -> str:
+    """Render the definition of a type with the given name, or a typedef if that's not the name of the type itself.
+
+    See :func:`_render_declaration` for ``known``.
+    """
+    if type_.__name__ == name:
+        return "\n".join(_render_body(type_, known)) + ";"
+    return f"typedef {_render_declaration(type_, name, known)};"
+
+
+def _render_body(type_: StructureMetaType | EnumMetaType, known: set[MetaType] | None) -> list[str]:
+    """Render a structure, union, enum or flag, without the semicolon."""
+    if known is not None:
+        known.add(type_)
+
+    if isinstance(type_, EnumMetaType):
+        return type_.cdef()[:-1].split("\n")
+
+    keyword = "union" if isinstance(type_, UnionMetaType) else "struct"
+    title = keyword if type_.__anonymous__ else f"{keyword} {type_.__name__}"
+
+    lines = [f"{title} {{"]
+    for field in type_.__fields__:
+        declaration = _render_declaration(field.type, field.name or "", known)
+        if field.bits is not None:
+            declaration = f"{declaration} : {field.bits}"
+        lines.extend(f"    {line}" for line in f"{declaration};".split("\n"))
+
+    lines.append("}")
+    return lines
+
+
+def _render_declaration(type_: MetaType, name: str, known: set[MetaType] | None) -> str:
+    """Render the declaration of a field or typedef, e.g. ``uint8 *name[4]``.
+
+    The full definition of a type is part of the declaration if the type is anonymous or not in ``known``, e.g.
+    ``struct inner { ... } name``. If ``known`` is ``None``, all types with a name are known.
+    """
+    base, stars, dimensions = _decompose_type(type_)
+
+    declarator = "*" * stars + name + "".join(f"[{'' if dim is None else dim}]" for dim in dimensions)
+
+    if isinstance(base, (StructureMetaType, EnumMetaType)) and (
+        _is_anonymous(base) or (known is not None and base not in known)
+    ):
+        result = "\n".join(_render_body(base, known))
+    else:
+        result = _type_name(base)
+
+    return f"{result} {declarator}" if declarator else result
+
+
+def _is_anonymous(type_: MetaType) -> bool:
+    """Return whether a type has no name in a definition, e.g. ``struct { ... } field;``."""
+    return type_.__anonymous__ if isinstance(type_, StructureMetaType) else not type_.__name__
+
+
+def _type_name(type_: MetaType) -> str:
+    """Return the name of a type in a definition."""
+    if issubclass(type_, BaseArray):
+        # The type of a pointer to an array, which only has a name in C if there's a typedef, e.g. typedef uint8 K[4];
+        return next((name for name, other in type_.__cs__.types.items() if other is type_), type_.__name__)
+    return type_.__name__
 
 
 def attrsetter(path: str) -> Callable[[Any], Any]:
