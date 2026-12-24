@@ -173,7 +173,7 @@ def _constants(source: str) -> dict[str, str]:
         node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
     )
 
-    for statement in tree.body:
+    for statement in tree.body:  # problem
         if (
             isinstance(statement, ast.Assign)
             and isinstance(value := statement.value, ast.Constant)
