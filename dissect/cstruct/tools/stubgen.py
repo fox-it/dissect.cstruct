@@ -122,8 +122,17 @@ def _value_typehint(value: Any, cls_names: dict[cstruct, str]) -> str:
     raise TypeError(f"Unknown type: {type_}")
 
 
+def _is_final(annotation: ast.expr) -> bool:
+    """Return whether an annotation is ``Final`` without a type."""
+    return ast.unparse(annotation) in ("Final", "typing.Final")
+
+
 def _annotation_typehint(annotation: ast.expr) -> str | None:
     """Return the type hint of an annotation that only uses built-in types, e.g. ``int | None``, or None for others."""
+    if isinstance(annotation, ast.Subscript) and _is_final(annotation.value):
+        type_hint = _annotation_typehint(annotation.slice)
+        return type_hint and f"__typing__.Final[{type_hint}]"
+
     for node in ast.walk(annotation):
         if isinstance(node, ast.Name) and hasattr(builtins, node.id):
             node.id = f"__builtin__.{node.id}"
@@ -174,14 +183,23 @@ def _constants(source: str) -> dict[str, str]:
     )
 
     for statement in tree.body:  # problem
+        if isinstance(statement, ast.Assign):
+            targets = statement.targets
+        elif isinstance(statement, ast.AnnAssign) and _is_final(statement.annotation):
+            targets = [statement.target]
+        else:
+            continue
+
+        value = statement.value
+        # E.g. 1 for -1
+        constant = value.operand if isinstance(value, ast.UnaryOp) and isinstance(value.op, ast.USub) else value
         if (
-            isinstance(statement, ast.Assign)
-            and isinstance(value := statement.value, ast.Constant)
-            and type(value.value) in (int, float, str, bytes)
+            isinstance(constant, ast.Constant)
+            and type(constant.value) in (int, float, str, bytes)
             # A value on more than one line is a definition, or needs parentheses
             and value.lineno == value.end_lineno
         ):
-            for target in statement.targets:
+            for target in targets:
                 if isinstance(target, ast.Name) and counts[target.id] == 1:
                     result[target.id] = ast.get_source_segment(source, value)
 

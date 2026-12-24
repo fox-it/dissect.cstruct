@@ -936,7 +936,9 @@ def test_generate_file_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
         pytest.param("None", "__typing__.Any | None", id="none"),
         pytest.param("True", "__builtin__.bool", id="bool"),
         pytest.param("0x41", "__typing__.Final = 0x41", id="int"),
+        pytest.param("-0x41", "__typing__.Final = -0x41", id="int-negative"),
         pytest.param("2 * 256", "__builtin__.int", id="int-computed"),
+        pytest.param("~0", "__builtin__.int", id="int-inverted"),
         pytest.param("1.5", "__typing__.Final = 1.5", id="float"),
         pytest.param("3 / 2", "__builtin__.float", id="float-computed"),
         pytest.param("'a'", "__typing__.Final = 'a'", id="str"),
@@ -970,26 +972,33 @@ def test_generate_file_stub_variable(value: str, expected: str, tmp_path: Path) 
 
 
 @pytest.mark.parametrize(
-    ("annotation", "expected"),
+    ("annotation", "value", "expected"),
     [
-        pytest.param("int | None", "__builtin__.int | None", id="union"),
+        pytest.param("int | None", "0x41", "__builtin__.int | None", id="union"),
         pytest.param(
             "dict[str, tuple[int, ...]]",
+            "{}",
             "__builtin__.dict[__builtin__.str, __builtin__.tuple[__builtin__.int, ...]]",
             id="generic",
         ),
-        pytest.param("Any", "__typing__.Any | None", id="imported"),
-        pytest.param("'int | Any'", "__typing__.Any | None", id="string"),
+        pytest.param("Any", "0x41", "__builtin__.int", id="imported"),
+        pytest.param("'int | Any'", "0x41", "__builtin__.int", id="string"),
+        pytest.param("Final", "0x41", "__typing__.Final = 0x41", id="final"),
+        pytest.param("typing.Final", "0x41", "__typing__.Final = 0x41", id="final-module"),
+        pytest.param("Final", "2 * 256", "__builtin__.int", id="final-computed"),
+        pytest.param("Final[float]", "1", "__typing__.Final[__builtin__.float]", id="final-type"),
+        pytest.param("Final[Any]", "0x41", "__builtin__.int", id="final-imported"),
     ],
 )
-def test_generate_file_stub_annotation(annotation: str, expected: str, tmp_path: Path) -> None:
-    """Test that a variable keeps an annotation that only uses built-in types, instead of the type of its value."""
+def test_generate_file_stub_annotation(annotation: str, value: str, expected: str, tmp_path: Path) -> None:
+    """Test that a variable keeps an annotation that only uses ``Final`` and built-in types."""
     test_file = tmp_path.joinpath("stub.py")
     test_file.write_text(
-        "from typing import Any\n"
+        "import typing\n"
+        "from typing import Any, Final\n"
         "import dissect.cstruct as module\n"
         "c_test = module.cstruct()\n"
-        f"VALUE: {annotation} = None\n"
+        f"VALUE: {annotation} = {value}\n"
     )
 
     assert stubgen.generate_file_stub(test_file, tmp_path).splitlines()[-1] == f"VALUE: {expected}"
