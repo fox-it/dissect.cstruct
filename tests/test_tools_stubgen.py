@@ -932,7 +932,7 @@ def test_generate_file_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        pytest.param("None", "None", id="none"),
+        pytest.param("None", "__typing__.Any | None", id="none"),
         pytest.param("True", "__builtin__.bool", id="bool"),
         pytest.param("512", "__builtin__.int", id="int"),
         pytest.param("1.5", "__builtin__.float", id="float"),
@@ -940,9 +940,9 @@ def test_generate_file_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
         pytest.param("b'a'", "__builtin__.bytes", id="bytes"),
         pytest.param("(1, 'a')", "__builtin__.tuple[__builtin__.int, __builtin__.str]", id="tuple"),
         pytest.param("()", "__builtin__.tuple[()]", id="tuple-empty"),
-        pytest.param("[1, 2, None]", "__builtin__.list[__builtin__.int | None]", id="list"),
+        pytest.param("[1, 2, None]", "__builtin__.list[None | __builtin__.int]", id="list"),
         pytest.param("[]", "__builtin__.list[__typing__.Any]", id="list-empty"),
-        pytest.param("{1}", "__builtin__.set[__builtin__.int]", id="set"),
+        pytest.param("{1, 2.5}", "__builtin__.set[__builtin__.float | __builtin__.int]", id="set"),
         pytest.param("frozenset({1})", "__builtin__.frozenset[__builtin__.int]", id="frozenset"),
         pytest.param("{1: ['a']}", "__builtin__.dict[__builtin__.int, __builtin__.list[__builtin__.str]]", id="dict"),
         pytest.param("c_test.CONST", "__builtin__.int", id="define"),
@@ -952,7 +952,6 @@ def test_generate_file_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
         pytest.param("[c_test.uint8]", "__builtin__.list[__builtin__.type[_c_test.uint8]]", id="list-of-types"),
         pytest.param("c_test.Color", "__typing__.TypeAlias = _c_test.Color", id="type"),
         pytest.param("c_test.Color[2]", "__typing__.TypeAlias = __cs__.Array[_c_test.Color]", id="type-array"),
-        pytest.param("c_test", "__typing__.TypeAlias = _c_test", id="cstruct"),
     ],
 )
 def test_generate_file_stub_variable(value: str, expected: str, tmp_path: Path) -> None:
@@ -983,6 +982,7 @@ def test_generate_file_stub_names(tmp_path: Path, caplog: pytest.LogCaptureFixtu
             HAS_MODULE = False
 
         c_test = cstruct()
+        c_alias = c_test
         A = 1
 
         B, C = 2, 3
@@ -996,16 +996,21 @@ def test_generate_file_stub_names(tmp_path: Path, caplog: pytest.LogCaptureFixtu
         F = 7
         del F
 
-        def function():
+        def example_function():
             UUID = 8
 
-        class Class:
+        class ExampleClass:
             UUID = 9
 
         class Test(Struct, cs=c_test):
             a: uint8
 
         GUID = UUID(int=10)
+
+        if A:
+            if B:
+                c_nested = cstruct()
+            uint8_alias = c_nested.uint8
     """
     test_file = tmp_path.joinpath("stub.py")
     test_file.write_text(textwrap.dedent(test_content))
@@ -1029,6 +1034,7 @@ def test_generate_file_stub_names(tmp_path: Path, caplog: pytest.LogCaptureFixtu
 
         # Technically `c_test` is an instance of `_c_test`, but then we can't use it in type hints
         c_test: __typing__.TypeAlias = _c_test
+        c_alias: __typing__.TypeAlias = _c_test
         A: __builtin__.int
 
         B: __builtin__.int
@@ -1040,12 +1046,20 @@ def test_generate_file_stub_names(tmp_path: Path, caplog: pytest.LogCaptureFixtu
         Test: __typing__.TypeAlias = _c_test.Test
 
         GUID: __typing__.Any
+
+        uint8_alias: __typing__.TypeAlias = _c_nested.uint8
+
+        class _c_nested(__cs__.cstruct):
+            ...
+
+        # Technically `c_nested` is an instance of `_c_nested`, but then we can't use it in type hints
+        c_nested: __typing__.TypeAlias = _c_nested
     """  # noqa: E501
 
     assert stubgen.generate_file_stub(test_file, tmp_path) == textwrap.dedent(expected).lstrip()
     assert caplog.messages == [
-        f"Skipping function in {test_file}, functions and classes have to be added to the stub manually",
-        f"Skipping Class in {test_file}, functions and classes have to be added to the stub manually",
+        f"Skipping example_function in {test_file}, functions and classes have to be added to the stub manually",
+        f"Skipping ExampleClass in {test_file}, functions and classes have to be added to the stub manually",
         f"Unable to determine the type of GUID in {test_file}, using Any",
     ]
 

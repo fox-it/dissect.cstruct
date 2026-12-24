@@ -77,19 +77,20 @@ def _is_valid_cstruct_name(name: str) -> bool:
 def _type_typehint(type_: Any, cls_names: dict[cstruct, str]) -> str | None:
     """Return the type hint of a type that the stub declares, e.g. ``_c_structure.Test``, or None for anything else."""
     if (
-        not isinstance(type_, types.MetaType)
-        or type_.__cs__ not in cls_names
-        or _element_type(type_).__name__ not in type_.__cs__.types
+        isinstance(type_, types.MetaType)
+        and type_.__cs__ in cls_names
+        and _element_type(type_).__name__ in type_.__cs__.types
     ):
-        return None
-    return generate_typehint(type_, prefix=f"{cls_names[type_.__cs__]}.", module_prefix="__cs__.")
+        return generate_typehint(type_, prefix=f"{cls_names[type_.__cs__]}.", module_prefix="__cs__.")
+    return None
 
 
 def _value_typehint(value: Any, cls_names: dict[cstruct, str]) -> str:
     """Return the type hint of a value, e.g. ``dict[int, str]`` for ``{1: "a"}``."""
 
     def union(values: Iterable[Any]) -> str:
-        return " | ".join(dict.fromkeys(_value_typehint(value, cls_names) for value in values)) or "__typing__.Any"
+        # Sorted, because the order of a set differs between runs
+        return " | ".join(sorted({_value_typehint(value, cls_names) for value in values})) or "__typing__.Any"
 
     type_ = type(value)
     if value is None:
@@ -134,8 +135,8 @@ def _definitions(source: str) -> dict[str, tuple[ast.AST, bool]]:
                 result.setdefault(node.id, (node, spaced))
                 # E.g. no blank line between a and b for a, b = 1, 2
                 spaced = False
-            # The variables of a comprehension or lambda aren't names of the module
-            elif not isinstance(node, (ast.comprehension, ast.Lambda)):
+            # The variables of a comprehension aren't names of the module
+            elif not isinstance(node, ast.comprehension):
                 nodes.extend(ast.iter_child_nodes(node))
 
     return result
@@ -162,7 +163,13 @@ def generate_file_stub(path: Path, base: Path) -> str:
         return ""
 
     definitions = _definitions(importlib.util.decode_source(path.read_bytes()))
-    if not any(isinstance(getattr(tmp_module, name, None), cstruct) for name in definitions):
+    # The class that declares the types of a cstruct instance, e.g. _c_structure for c_structure
+    cls_names = {}
+    for name in definitions:
+        if isinstance(obj := getattr(tmp_module, name, None), cstruct):
+            cls_names.setdefault(obj, f"_{name}")
+
+    if not cls_names:
         return ""
 
     header = [
@@ -175,8 +182,6 @@ def generate_file_stub(path: Path, base: Path) -> str:
         "",
     ]
     body = []
-    # The class that declares the types of a cstruct instance, e.g. _c_structure for c_structure
-    cls_names = {}
     # Keep the blank lines between the names of the module
     add_blank = False
 
@@ -188,24 +193,20 @@ def generate_file_stub(path: Path, base: Path) -> str:
             continue
 
         obj = getattr(tmp_module, name)
-        if isinstance(obj, cstruct) and obj not in cls_names:
-            cls_names[obj] = f"_{name}"
-            cstruct_stub = generate_cstruct_stub(obj, module_prefix="__cs__.", cls_name=f"_{name}")
-            stub = "\n".join(
-                [
-                    cstruct_stub.rstrip("\n"),
-                    "",
-                    f"# Technically `{name}` is an instance of `_{name}`, but then we can't use it in type hints",
-                    f"{name}: __typing__.TypeAlias = _{name}",
-                ]
-            )
-            add_blank = True
-        elif isinstance(obj, cstruct):
-            # E.g. c_structure = c_structure_le
+        if isinstance(obj, cstruct):
             stub = f"{name}: __typing__.TypeAlias = {cls_names[obj]}"
+            # Not for a second name of the same instance, e.g. c_structure = c_structure_le
+            if cls_names[obj] == f"_{name}":
+                cstruct_stub = generate_cstruct_stub(obj, module_prefix="__cs__.", cls_name=f"_{name}").rstrip("\n")
+                comment = f"# Technically `{name}` is an instance of `_{name}`, but then we can't use it in type hints"
+                stub = f"{cstruct_stub}\n\n{comment}\n{stub}"
+                add_blank = True
         elif type_hint := _type_typehint(obj, cls_names):
             # E.g. Test = c_structure.Test
             stub = f"{name}: __typing__.TypeAlias = {type_hint}"
+        elif obj is None:
+            # E.g. a cache that is set later, or an optional module that isn't installed
+            stub = f"{name}: __typing__.Any | None"
         elif isinstance(node, ast.Name):
             try:
                 type_hint = _value_typehint(obj, cls_names)
