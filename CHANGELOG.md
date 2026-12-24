@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `copy()` method (and `copy.copy()`) to copy a `cstruct` instance with its types, constants and settings. Changes to the copy, such as new definitions or a different endianness, don't affect the original. Enum and flag members of a copy compare and hash equal to those of the original and are instances of the original enum, e.g. `c2.Color.RED == cs.Color.RED` and `isinstance(c2.Color.RED, cs.Color)`, but they are separate objects: `c2.Color.RED is not cs.Color.RED`. A structure of a copy is a subclass of the original structure.
 - `copy(endian=...)` returns a copy with that endianness, e.g. `cs.copy(endian=">").uint16(b"\x00\x01")` is 1.
 - `autoskip` argument for `hexdump()` and `dumpstruct()`, which replaces a run of lines with only null bytes with a single `*`.
+- `cstruct-stubgen` also generates stubs for the variables of a file, e.g. `SECTOR_SIZE: Final = 512` for `SECTOR_SIZE = 512`.
 
 ### Changed
 
