@@ -54,9 +54,6 @@ class cstruct:
         pointer: The pointer type to use for pointers.
     """
 
-    DEF_CSTYLE = 1
-    DEF_LEGACY = 2
-
     def __init__(self, load: str = "", *, endian: AllowedEndianness = "<", pointer: str | None = None):
         self.endian = endian
 
@@ -217,28 +214,8 @@ class cstruct:
         if load:
             self.load(load)
 
-    def __getattr__(
-        self, attr: str
-    ) -> (
-        type[
-            LEB128
-            | BaseType
-            | Char
-            | Enum
-            | Flag
-            | Int
-            | Packed[_int]
-            | Packed[_float]
-            | Pointer
-            | Structure
-            | Union
-            | Void
-            | Wchar
-        ]
-        | _int
-        | str
-        | bytes
-    ):
+    # A definition can add anything, so a type checker can't know the type of ``cs.header``, unless a stub declares it
+    def __getattr__(self, attr: str) -> Any:
         try:
             return self.consts[attr]
         except KeyError:
@@ -430,40 +407,27 @@ class cstruct:
         del self.consts[name]
         self._del_attr(name)
 
-    def load(self, definition: str, deftype: _int | None = None, **kwargs) -> cstruct:
-        """Parse structures from the given definitions using the given definition type.
-
-        Definitions can be parsed using different parsers. Currently, there's
-        only one supported parser - DEF_CSTYLE. Parsers can add types and
-        modify this cstruct instance. Arguments can be passed to parsers
-        using ``kwargs``.
+    def load(self, definition: str, **kwargs) -> cstruct:
+        """Parse structures from the given C-like definitions, and add them to this cstruct instance.
 
         Args:
             definition: The definition to parse.
-            deftype: The definition type to parse the definitions with.
-            **kwargs: Keyword arguments for parsers.
+            **kwargs: Keyword arguments for :class:`~dissect.cstruct.parser.CStyleParser`.
         """
-        deftype = deftype or cstruct.DEF_CSTYLE
-
-        if deftype == cstruct.DEF_CSTYLE:
-            CStyleParser(self, **kwargs).parse(definition)
-        else:
-            raise ValueError(f"Unknown definition type: {deftype}")
-
+        CStyleParser(self, **kwargs).parse(definition)
         return self
 
-    def loadfile(self, path: str, deftype: _int | None = None, **kwargs) -> None:
+    def loadfile(self, path: str, **kwargs) -> None:
         """Load structure definitions from a file.
 
         The given path will be read and parsed using the :meth:`~cstruct.load` function.
 
         Args:
             path: The path to load definitions from.
-            deftype: The definition type to parse the definitions with.
-            **kwargs: Keyword arguments for parsers.
+            **kwargs: Keyword arguments for :class:`~dissect.cstruct.parser.CStyleParser`.
         """
         with Path(path).open() as fh:
-            self.load(fh.read(), deftype, **kwargs)
+            self.load(fh.read(), **kwargs)
 
     def cdef(self) -> str:
         """Render all constants, structure, union, enum and flag definitions back to their C-style definitions.
