@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import argparse
 import ast
+import builtins
 import importlib
 import importlib.util
 import logging
+import math
 import re
 import textwrap
 from collections import Counter
@@ -24,7 +26,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 # E.g. #define A 0x41, to write the number in the stub like the definition does
-_RE_HEX_DEFINE = re.compile(r"#[ \t]*define[ \t]+(\w+)[ \t]+(0[xX][0-9a-fA-F]+)")
+_RE_HEX_DEFINE = re.compile(r"#\s*define\s+(\w+)\s+(0[xX][0-9a-fA-F]+)")
 
 # A field also accepts values of the Python type that its type is based on, e.g. 1 for a uint8 field
 _VALUE_TYPES = {
@@ -83,7 +85,8 @@ def _type_typehint(type_: Any, cls_names: dict[cstruct, str]) -> str | None:
     """Return the type hint of a type that the stub declares, e.g. ``_c_structure.Test``, or None for anything else."""
     if (
         isinstance(type_, types.MetaType)
-        and type_.__cs__ in cls_names
+        # A custom type has no __cs__ until it's added to a cstruct instance
+        and getattr(type_, "__cs__", None) in cls_names
         and _element_type(type_).__name__ in type_.__cs__.types
     ):
         return generate_typehint(type_, prefix=f"{cls_names[type_.__cs__]}.", module_prefix="__cs__.")
@@ -119,6 +122,18 @@ def _value_typehint(value: Any, cls_names: dict[cstruct, str]) -> str:
     raise TypeError(f"Unknown type: {type_}")
 
 
+def _annotation_typehint(annotation: ast.expr) -> str | None:
+    """Return the type hint of an annotation that only uses built-in types, e.g. ``int | None``, or None for others."""
+    for node in ast.walk(annotation):
+        if isinstance(node, ast.Name) and hasattr(builtins, node.id):
+            node.id = f"__builtin__.{node.id}"
+        # The stub doesn't have the other names, which a string can contain too
+        elif isinstance(node, ast.Name) or (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+            return None
+
+    return ast.unparse(annotation)
+
+
 def _definitions(source: str) -> dict[str, tuple[ast.AST, bool]]:
     """Return the names that a module defines, without the names that it imports.
 
@@ -129,13 +144,15 @@ def _definitions(source: str) -> dict[str, tuple[ast.AST, bool]]:
     end = 0
 
     for statement in ast.parse(source).body:
-        spaced = any(not line.strip() for line in lines[end : statement.lineno - 1])
+        spaced = "" in map(str.strip, lines[end : statement.lineno - 1])
         end = statement.end_lineno
 
         nodes = [statement]
         for node in nodes:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 result.setdefault(node.name, (node, spaced))
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                result.setdefault(node.target.id, (node, spaced))
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
                 result.setdefault(node.id, (node, spaced))
                 # E.g. no blank line between a and b for a, b = 1, 2
@@ -157,11 +174,13 @@ def _constants(source: str) -> dict[str, str]:
     )
 
     for statement in tree.body:
-        if not isinstance(statement, ast.Assign) or not isinstance(value := statement.value, ast.Constant):
-            continue
-
-        # A value on more than one line is a definition, or needs parentheses
-        if type(value.value) in (int, float, str, bytes) and value.lineno == value.end_lineno:
+        if (
+            isinstance(statement, ast.Assign)
+            and isinstance(value := statement.value, ast.Constant)
+            and type(value.value) in (int, float, str, bytes)
+            # A value on more than one line is a definition, or needs parentheses
+            and value.lineno == value.end_lineno
+        ):
             for target in statement.targets:
                 if isinstance(target, ast.Name) and counts[target.id] == 1:
                     result[target.id] = ast.get_source_segment(source, value)
@@ -176,7 +195,8 @@ def load_module(path: Path, base: Path) -> ModuleType | None:
         spec = importlib.util.spec_from_file_location(".".join(module_tuple), path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-    except Exception as e:
+    # E.g. a script that calls sys.exit() without a dependency
+    except (Exception, SystemExit) as e:
         log.warning("Unable to import %s", path)
         log.debug("Error while trying to import module %s", path, exc_info=e)
         return None
@@ -186,24 +206,21 @@ def load_module(path: Path, base: Path) -> ModuleType | None:
 
 def generate_file_stub(path: Path, base: Path) -> str:
     tmp_module = load_module(path, base)
-    if tmp_module is None or not hasattr(tmp_module, "cstruct"):
+    if tmp_module is None:
         return ""
 
     source = importlib.util.decode_source(path.read_bytes())
     definitions = _definitions(source)
     constants = _constants(source)
-    hex_defines = {(name, int(value, 16)): value for name, value in _RE_HEX_DEFINE.findall(source)}
     # The class that declares the types of a cstruct instance, e.g. _c_structure for c_structure
     cls_names = {}
-    used_names = set(definitions)
     for name in definitions:
         obj = getattr(tmp_module, name, None)
         if isinstance(obj, cstruct) and obj not in cls_names:
             cls_name = f"_{name}"
             # The module can also define _c_structure, so prefix until there's no longer a clash
-            while cls_name in used_names:
+            while cls_name in definitions or cls_name in cls_names.values():
                 cls_name = f"_{cls_name}"
-            used_names.add(cls_name)
             cls_names[obj] = cls_name
 
     if not cls_names:
@@ -219,18 +236,18 @@ def generate_file_stub(path: Path, base: Path) -> str:
         "import typing as __typing__",
         "",
         "import dissect.cstruct as __cs__",
-        "",
     ]
     body = []
-    # Keep the blank lines between the names of the module
-    add_blank = False
+    # Keep the blank lines between the names of the module, and add one after the imports
+    add_blank = True
     declared = set()
 
     for name, (node, spaced) in definitions.items():
         add_blank |= spaced
 
-        # E.g. after del name
-        if not hasattr(tmp_module, name):
+        # A name is missing after e.g. del name
+        # __all__ can contain functions and classes, which the stub doesn't have
+        if not hasattr(tmp_module, name) or name == "__all__":
             continue
 
         obj = getattr(tmp_module, name)
@@ -240,11 +257,12 @@ def generate_file_stub(path: Path, base: Path) -> str:
             # Not for a second name of the same instance, e.g. c_structure = c_structure_le
             if obj not in declared:
                 declared.add(obj)
-                cstruct_stub = generate_cstruct_stub(obj, "__cs__.", cls_name, hex_defines).rstrip("\n")
-                comment = (
-                    f"# Technically `{name}` is an instance of `{cls_name}`, but then we can't use it in type hints"
+                cstruct_stub = generate_cstruct_stub(obj, module_prefix="__cs__.", cls_name=cls_name, source=source)
+                stub = (
+                    f"{cstruct_stub.rstrip()}\n\n"
+                    f"# Technically `{name}` is an instance of `{cls_name}`, but then we can't use it in type hints\n"
+                    f"{stub}"
                 )
-                stub = f"{cstruct_stub}\n\n{comment}\n{stub}"
                 add_blank = True
         elif type_hint := _type_typehint(obj, cls_names):
             # E.g. Test = c_structure.Test
@@ -254,15 +272,19 @@ def generate_file_stub(path: Path, base: Path) -> str:
                 isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) for item in node.body
             ):
                 log.warning("Skipping the methods of %s in %s, they have to be added to the stub manually", name, path)
-        elif name in constants:
+        elif isinstance(node, ast.AnnAssign) and (type_hint := _annotation_typehint(node.annotation)):
+            stub = f"{name}: {type_hint}"
+        # An import, function or class can replace the constant
+        elif name in constants and obj == ast.literal_eval(constants[name]):
             stub = f"{name}: __typing__.Final = {constants[name]}"
         elif obj is None:
             # E.g. a cache that is set later, or an optional module that isn't installed
             stub = f"{name}: __typing__.Any | None"
-        elif isinstance(node, ast.Name):
+        elif isinstance(node, (ast.Name, ast.AnnAssign)):
             try:
                 type_hint = _value_typehint(obj, cls_names)
-            except TypeError as e:
+            # E.g. a list that contains itself raises a RecursionError
+            except (TypeError, RecursionError) as e:
                 log.warning("Unable to determine the type of %s in %s, using Any", name, path)
                 log.debug("", exc_info=e)
                 type_hint = "__typing__.Any"
@@ -271,7 +293,7 @@ def generate_file_stub(path: Path, base: Path) -> str:
             log.warning("Skipping %s in %s, functions and classes have to be added to the stub manually", name, path)
             continue
 
-        if add_blank and body:
+        if add_blank:
             body.append("")
         body.append(stub)
         add_blank = False
@@ -279,13 +301,9 @@ def generate_file_stub(path: Path, base: Path) -> str:
     return "\n".join([*header, *body, ""])
 
 
-def generate_cstruct_stub(
-    cs: cstruct,
-    module_prefix: str = "",
-    cls_name: str = "cstruct",
-    hex_defines: dict[tuple[str, Any], str] | None = None,
-) -> str:
+def generate_cstruct_stub(cs: cstruct, module_prefix: str = "", cls_name: str = "cstruct", source: str = "") -> str:
     empty_cs = cstruct()
+    hex_defines = {(name, int(value, 16)): value for name, value in _RE_HEX_DEFINE.findall(source)}
 
     cs_prefix = f"{cls_name}."
     header = [f"class {cls_name}({module_prefix}cstruct):"]
@@ -297,26 +315,16 @@ def generate_cstruct_stub(
         if name in empty_cs.consts:
             continue
 
-        is_final = value is None or type(value) in (bool, int, float, str, bytes)
-        value_repr = (hex_defines or {}).get((name, value), repr(value)) if is_final else "..."
+        type_hint = next((hint for base, hint in _VALUE_TYPES.items() if isinstance(value, base)), "__typing__.Any")
+        value_repr = "..."
+        # Other values can't be written in a stub, e.g. infinity or a member of an anonymous enum
+        if value is None or type(value) in (bool, int, str, bytes) or (type(value) is float and math.isfinite(value)):
+            # Pyright uses the type INT for #define INT 1, unless Final has a type
+            type_hint = f"__typing__.Final[{type_hint}]" if name in empty_cs.types else "__typing__.Final"
+            value_repr = hex_defines.get((name, value), repr(value))
 
-        # Mypy doesn't accept larger integers in Literal
-        is_literal_int = type(value) is int and abs(value) < 2**63
-        if value is None or type(value) in (bool, str, bytes) or is_literal_int:
-            type_hint = f"__typing__.Literal[{value_repr}]"
-        else:
-            # Literal can't hold other values, e.g. 2.0 or a member of an anonymous enum, so use their type
-            type_hint = next((hint for base, hint in _VALUE_TYPES.items() if isinstance(value, base)), "__typing__.Any")
-
-        comment = ""
-        if name in empty_cs.types:
-            # E.g. #define INT 1 hides the type INT, which type checkers see as an incompatible override
-            # Pyright uses the type INT for a Final without a type
-            type_hint = f"__typing__.Final[{type_hint}]"
-            comment = "  # type: ignore"
-        elif is_final:
-            type_hint = "__typing__.Final"
-
+        # E.g. #define INT 1 hides the type INT, which type checkers see as an incompatible override
+        comment = "  # type: ignore" if name in empty_cs.types else ""
         body.append((name, f"{name}: {type_hint} = {value_repr}{comment}"))
 
     defined_names = set()
@@ -515,7 +523,7 @@ def main() -> None:
 
             stub_file = file.with_suffix(".pyi")
             log.info("Writing stub of file %s to %s", file, stub_file.name)
-            stub_file.write_text(stub)
+            stub_file.write_text(stub, encoding="utf-8")
 
 
 if __name__ == "__main__":
