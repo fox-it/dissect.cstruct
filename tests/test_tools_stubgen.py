@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import sys
 import textwrap
+from types import ModuleType
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 import pytest
 
+from dissect.cstruct.cstruct import cstruct
 from dissect.cstruct.declarative import Struct, uint8
 from dissect.cstruct.tools import stubgen
 from dissect.cstruct.types import BaseType
@@ -12,7 +15,7 @@ from dissect.cstruct.types import BaseType
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from dissect.cstruct.cstruct import Endianness, cstruct
+    from dissect.cstruct.cstruct import Endianness
 
 
 @pytest.mark.parametrize(
@@ -567,6 +570,9 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
             #define FLOAT 2.0
             #define STRING "hello"
             #define BYTES b'c'
+            #define INT64_MAX 0x7fffffffffffffff
+            #define INT64_MIN -0x8000000000000000
+            #define UINT64_MAX 0xffffffffffffffff
             """,
             """
             class cstruct(cstruct):
@@ -574,6 +580,9 @@ def test_generate_structure_stub(cs: cstruct, cdef: str, expected: str) -> None:
                 FLOAT: __builtin__.float = ...
                 STRING: __typing__.Literal['hello'] = ...
                 BYTES: __typing__.Literal[b'c'] = ...
+                INT64_MAX: __typing__.Literal[9223372036854775807] = ...
+                INT64_MIN: __builtin__.int = ...
+                UINT64_MAX: __builtin__.int = ...
             """,
             id="define-literals",
         ),
@@ -880,6 +889,8 @@ def test_generate_file_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
 
         import dissect.cstruct as __cs__
 
+        structure_def: __builtin__.str
+
         class _c_structure(__cs__.cstruct):
             class Test(__cs__.Structure):
                 a: _c_structure.uint32
@@ -916,3 +927,144 @@ def test_generate_file_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap
         stubgen.main()
         assert stubgen.generate_file_stub(test_file, tmp_path) == stub_file.read_text()
         assert caplog.text == ""
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        pytest.param("None", "None", id="none"),
+        pytest.param("True", "__builtin__.bool", id="bool"),
+        pytest.param("512", "__builtin__.int", id="int"),
+        pytest.param("1.5", "__builtin__.float", id="float"),
+        pytest.param("'a'", "__builtin__.str", id="str"),
+        pytest.param("b'a'", "__builtin__.bytes", id="bytes"),
+        pytest.param("(1, 'a')", "__builtin__.tuple[__builtin__.int, __builtin__.str]", id="tuple"),
+        pytest.param("()", "__builtin__.tuple[()]", id="tuple-empty"),
+        pytest.param("[1, 2, None]", "__builtin__.list[__builtin__.int | None]", id="list"),
+        pytest.param("[]", "__builtin__.list[__typing__.Any]", id="list-empty"),
+        pytest.param("{1}", "__builtin__.set[__builtin__.int]", id="set"),
+        pytest.param("frozenset({1})", "__builtin__.frozenset[__builtin__.int]", id="frozenset"),
+        pytest.param("{1: ['a']}", "__builtin__.dict[__builtin__.int, __builtin__.list[__builtin__.str]]", id="dict"),
+        pytest.param("c_test.CONST", "__builtin__.int", id="define"),
+        pytest.param("c_test.Color.RED", "_c_test.Color", id="enum-member"),
+        pytest.param("c_test.ANONYMOUS", "__builtin__.int", id="anonymous-enum-member"),
+        pytest.param("c_test.uint16(1)", "_c_test.uint16", id="type-instance"),
+        pytest.param("[c_test.uint8]", "__builtin__.list[__builtin__.type[_c_test.uint8]]", id="list-of-types"),
+        pytest.param("c_test.Color", "__typing__.TypeAlias = _c_test.Color", id="type"),
+        pytest.param("c_test.Color[2]", "__typing__.TypeAlias = __cs__.Array[_c_test.Color]", id="type-array"),
+        pytest.param("c_test", "__typing__.TypeAlias = _c_test", id="cstruct"),
+    ],
+)
+def test_generate_file_stub_variable(value: str, expected: str, tmp_path: Path) -> None:
+    """Test the type hint of a variable next to the cstruct instance."""
+    cdef = "#define CONST 1\nenum Color { RED }; enum { ANONYMOUS };"
+    test_file = tmp_path.joinpath("stub.py")
+    test_file.write_text(f"from dissect.cstruct import cstruct\nc_test = cstruct().load({cdef!r})\nVALUE = {value}\n")
+
+    stub = stubgen.generate_file_stub(test_file, tmp_path)
+    assert stub.splitlines()[-1] == f"VALUE: {expected}"
+    compile(stub, "<stub>", "exec")
+
+
+def test_generate_file_stub_names(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Test that the stub has the names that the module defines, with the blank lines between them."""
+    test_content = """
+        import stat
+        from uuid import UUID
+
+        from dissect.cstruct import cstruct
+        from dissect.cstruct.declarative import Struct, uint8
+
+        try:
+            import does_not_exist
+
+            HAS_MODULE = True
+        except ImportError:
+            HAS_MODULE = False
+
+        c_test = cstruct()
+        A = 1
+
+        B, C = 2, 3
+
+        # The blank line in the value is not between names
+        D = [
+
+            4,
+        ]
+        E = [stat for stat in (5, 6)]
+        F = 7
+        del F
+
+        def function():
+            UUID = 8
+
+        class Class:
+            UUID = 9
+
+        class Test(Struct, cs=c_test):
+            a: uint8
+
+        GUID = UUID(int=10)
+    """
+    test_file = tmp_path.joinpath("stub.py")
+    test_file.write_text(textwrap.dedent(test_content))
+
+    expected = """
+        # Generated by cstruct-stubgen
+        import builtins as __builtin__
+        import typing as __typing__
+
+        import dissect.cstruct as __cs__
+
+        HAS_MODULE: __builtin__.bool
+
+        class _c_test(__cs__.cstruct):
+            class Test(__cs__.Structure):
+                a: _c_test.uint8
+                @__typing__.overload
+                def __init__(self, /, a: _c_test.uint8 | __builtin__.int | None = ...): ...
+                @__typing__.overload
+                def __init__(self, fh: __builtin__.bytes | __builtin__.memoryview | __builtin__.bytearray | __typing__.BinaryIO, /): ...
+
+        # Technically `c_test` is an instance of `_c_test`, but then we can't use it in type hints
+        c_test: __typing__.TypeAlias = _c_test
+        A: __builtin__.int
+
+        B: __builtin__.int
+        C: __builtin__.int
+
+        D: __builtin__.list[__builtin__.int]
+        E: __builtin__.list[__builtin__.int]
+
+        Test: __typing__.TypeAlias = _c_test.Test
+
+        GUID: __typing__.Any
+    """  # noqa: E501
+
+    assert stubgen.generate_file_stub(test_file, tmp_path) == textwrap.dedent(expected).lstrip()
+    assert caplog.messages == [
+        f"Skipping function in {test_file}, functions and classes have to be added to the stub manually",
+        f"Skipping Class in {test_file}, functions and classes have to be added to the stub manually",
+        f"Unable to determine the type of GUID in {test_file}, using Any",
+    ]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("c_test = cstruct()\nraise ValueError", id="import-error"),
+        pytest.param("A = 1", id="no-cstruct"),
+        pytest.param("from other import c_other\nA = 1", id="imported-cstruct"),
+    ],
+)
+def test_generate_file_stub_no_stub(content: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test that a module that fails to import, or doesn't define a cstruct instance, has no stub."""
+    other = ModuleType("other")
+    other.c_other = cstruct()
+    monkeypatch.setitem(sys.modules, "other", other)
+
+    test_file = tmp_path.joinpath("stub.py")
+    test_file.write_text(f"from dissect.cstruct import cstruct\n{content}\n")
+
+    assert stubgen.generate_file_stub(test_file, tmp_path) == ""
