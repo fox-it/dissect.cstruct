@@ -1255,3 +1255,49 @@ def test_define_value(cs: cstruct, value: str, expected: int | str | bytes) -> N
     assert cs.consts["A"] == expected
     assert cs.consts["B"] == 2
     assert "C" not in cs.consts
+
+
+@pytest.mark.parametrize(
+    ("qualified", "plain"),
+    [
+        ("const uint8 a;", "uint8 a;"),
+        ("uint8 const a;", "uint8 a;"),
+        ("volatile const uint32 a;", "uint32 a;"),
+        ("unsigned const long int a;", "unsigned long int a;"),
+        ("const char *a;", "char *a;"),
+        ("char const * const a, * volatile *b;", "char *a, **b;"),
+        ("const uint16 a[2], b : 4;", "uint16 a[2], b : 4;"),
+        ("const struct { uint8 x; } a;", "struct { uint8 x; } a;"),
+        ("struct { uint8 x; } const a;", "struct { uint8 x; } a;"),
+        # A word that no name follows is the name itself
+        ("uint8 const;", "uint8 const;"),
+        ("uint8 *volatile;", "uint8 *volatile;"),
+        ("const uint8 const, volatile;", "uint8 const, volatile;"),
+    ],
+)
+def test_type_qualifiers(cs: cstruct, qualified: str, plain: str) -> None:
+    """Test that ``const`` and ``volatile`` don't change the fields or the layout."""
+    cs.load(f"struct test {{ {qualified} }};")
+    cs.load(f"struct expected {{ {plain} }};")
+
+    assert [field.name for field in cs.test.__fields__] == [field.name for field in cs.expected.__fields__]
+    assert len(cs.test) == len(cs.expected)
+
+    data = bytes(range(1, len(cs.expected) + 1))
+    assert cs.test.dumps(cs.test(data)) == cs.expected.dumps(cs.expected(data))
+
+
+def test_type_qualifiers_typedef_and_sizeof(cs: cstruct) -> None:
+    """Test ``const`` and ``volatile`` in a typedef and in ``sizeof``."""
+    cs.load("""
+    typedef const char *PCSTR;
+    typedef uint32 const DWORD_C;
+    #define A sizeof(const uint32)
+    #define B sizeof(char const * const [2])
+    """)
+
+    assert issubclass(cs.PCSTR, Pointer)
+    assert cs.PCSTR.__type__ is cs.char
+    assert cs.DWORD_C is cs.uint32
+    assert cs.consts["A"] == 4
+    assert cs.consts["B"] == 2 * len(cs.pointer)
