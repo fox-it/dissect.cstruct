@@ -18,6 +18,7 @@ from dissect.cstruct.lexer import (
     CONDITIONAL_TYPES,
     IDENTIFIER_TYPES,
     NAME_TYPES,
+    TYPE_QUALIFIERS,
     Lexer,
     TokenCursor,
     TokenType,
@@ -586,6 +587,8 @@ class CStyleParser(Parser):
         # Pointer stars
         while self._match(TokenType.STAR):
             type_ = self.cs._make_pointer(type_)
+            # E.g. `char * const name`
+            self._skip_qualifiers()
 
         # Field name
         name = self._expect_name(*IDENTIFIER_TYPES).value
@@ -663,7 +666,30 @@ class CStyleParser(Parser):
         except ResolveError as e:
             raise self._located(e, token) from e
 
+    def _skip_qualifiers(self) -> bool:
+        """Skip ``const`` and ``volatile``. Returns ``True`` if anything was skipped.
+
+        A word that nothing but a delimiter follows is a name, e.g. ``uint8 const;``.
+        """
+        skipped = False
+        follow = (*NAME_TYPES, TokenType.STAR, TokenType.STRUCT, TokenType.UNION, TokenType.ENUM)
+
+        while (
+            self._at(TokenType.IDENTIFIER) and self._current().value in TYPE_QUALIFIERS and self._peek(1).type in follow
+        ):
+            self._take()
+            skipped = True
+
+        return skipped
+
     def _parse_type_spec(self) -> type[BaseType]:
+        """Parse a type specifier with its qualifiers, e.g. ``const unsigned char`` or ``struct name const``."""
+        self._skip_qualifiers()
+        type_ = self._parse_unqualified_type_spec()
+        self._skip_qualifiers()
+        return type_
+
+    def _parse_unqualified_type_spec(self) -> type[BaseType]:
         """Parse a type specifier, handling multi-word types like ``unsigned long long``.
 
         Uses lookahead to disambiguate type words from field names: if the next identifier is followed by a
@@ -683,6 +709,10 @@ class CStyleParser(Parser):
         parts = [self._expect(TokenType.IDENTIFIER).value]
 
         while self._at(TokenType.IDENTIFIER):
+            # E.g. `unsigned const int`
+            if self._skip_qualifiers():
+                continue
+
             next_after = self._peek(1)
 
             if next_after.type in (

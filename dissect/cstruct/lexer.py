@@ -150,6 +150,8 @@ IDENTIFIER_TYPES = (
 )
 # The word flag starts a type like enum does, but it's not a keyword in C, so it can be a name everywhere else
 NAME_TYPES = (TokenType.IDENTIFIER, TokenType.FLAG)
+# Qualifiers don't change the layout of a type, so they are accepted and ignored
+TYPE_QUALIFIERS = ("const", "volatile")
 
 
 def tokenize(data: str) -> list[Token]:

@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - More than one name in a declaration, e.g. `uint8 *a, b[2];`, enums in structures, typedefs of enums, e.g. `typedef enum { RED } Color;`, and references to enums and flags, e.g. `enum color a;`.
 - The `packed` and `aligned(n)` attributes of a structure with `align=True`, e.g. `struct a { ... } __attribute__((packed));`.
 - C integer types that end with `int`, e.g. `unsigned long int`.
+- The `const` and `volatile` qualifiers in fields, typedefs, `sizeof` and `offsetof`, e.g. `const char *name;`. They don't change the layout.
 - A character constant in an expression is a number, e.g. `enum { A = 'a' };` gives `A` the value 97.
 - Declarative syntax for structures and unions in `dissect.cstruct.declarative`, using classes with type annotations.
 - `asdict()` returns the field values of a structure or union as a dict, with nested structures as dicts and arrays as lists. `asjson()` returns them as a JSON string, with bytes as base64 and enum members as numbers. `JSONEncoder` encodes structures as part of other data with `json.dumps()`.

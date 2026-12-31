@@ -3,7 +3,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from dissect.cstruct.exception import DefinitionError, ExpressionParserError, UnknownIdentifierError
-from dissect.cstruct.lexer import IDENTIFIER_TYPES, NAME_TYPES, Lexer, TokenCursor, TokenType, join_tokens, parse_number
+from dissect.cstruct.lexer import (
+    IDENTIFIER_TYPES,
+    NAME_TYPES,
+    TYPE_QUALIFIERS,
+    Lexer,
+    TokenCursor,
+    TokenType,
+    join_tokens,
+    parse_number,
+)
 from dissect.cstruct.util import offsetof, sizeof
 
 if TYPE_CHECKING:
@@ -267,8 +276,15 @@ class Expression(TokenCursor):
         output.append((operator, None))
         return operands - needed + 1
 
+    def _match_qualifiers(self) -> None:
+        """Consume ``const`` and ``volatile``, which don't change the size or layout of a type."""
+        while self._at(TokenType.IDENTIFIER) and self._current().value in TYPE_QUALIFIERS:
+            self._take()
+
     def _parse_type_name(self) -> tuple[str, int, list[Expression]]:
         """Parse a type name like the type of a field, e.g. ``struct header *[4]``."""
+        self._match_qualifiers()
+
         # Types share a single namespace, so the kind of a type is optional
         kind = self._match(TokenType.STRUCT, TokenType.UNION, TokenType.ENUM, TokenType.FLAG)
         if kind and kind.type == TokenType.FLAG and not self._at(*NAME_TYPES):
@@ -281,11 +297,13 @@ class Expression(TokenCursor):
         # E.g. unsigned long long
         parts = []
         while token := self._match(*NAME_TYPES):
-            parts.append(token.value)
+            if token.value not in TYPE_QUALIFIERS:
+                parts.append(token.value)
 
         pointers = 0
         while self._match(TokenType.STAR):
             pointers += 1
+            self._match_qualifiers()
 
         dimensions = []
         while self._match(TokenType.LBRACKET):
