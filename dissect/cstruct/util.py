@@ -85,7 +85,14 @@ def pack(value: int, size: int | None = None, endian: AllowedEndianness = "littl
     if endian not in ENDIANNESS_TO_BYTEORDER_MAP:
         raise ValueError(f"Invalid endianness: {endian!r} (should be little, big, network, <, >, !, @ or =)")
 
-    size = ((size or value.bit_length()) + 7) // 8
+    if not size:
+        # Without a size, use the smallest size that fits the value.
+        # Signed values need a sign bit on top of the magnitude bits,
+        # and 0 still needs a byte.
+        bits = (value + 1).bit_length() + 1 if value < 0 else value.bit_length()
+        size = max(1, (bits + 7) // 8)
+    else:
+        size = (size + 7) // 8
     return value.to_bytes(size, ENDIANNESS_TO_BYTEORDER_MAP[endian], signed=value < 0)
 
 
