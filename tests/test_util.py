@@ -39,6 +39,11 @@ if TYPE_CHECKING:
         (partial(util.pack, size=24), partial(util.unpack, size=24), "little", 1, b"\x01\x00\x00"),
         # Without a size, the size of the value is used
         (util.pack, util.unpack, "little", 213928798, b"^K\xc0\x0c"),
+        (util.pack, util.unpack, "little", 0, b"\x00"),
+        (util.pack, util.unpack, "little", -1, b"\xff"),
+        (util.pack, util.unpack, "little", -128, b"\x80"),
+        (util.pack, util.unpack, "little", -129, b"\x7f\xff"),
+        (util.pack, util.unpack, "little", -32769, b"\xff\x7f\xff"),
     ],
 )
 def test_pack_unpack(pack: Callable, unpack: Callable, endian: str, value: int, buf: bytes) -> None:
