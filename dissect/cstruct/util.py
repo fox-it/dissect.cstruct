@@ -311,7 +311,8 @@ def offsetof(type_: type[Structure], name: str) -> int:
     field = next(
         field
         for field in type_.__fields__
-        if field is member or (field.name is None and field.type.__members__.get(name) is member)
+        if field is member
+        or (field.name is None and not field.is_unnamed_bits and field.type.__members__.get(name) is member)
     )
 
     # The fields of a union start at the start of the union, unless they have an offset of their own
