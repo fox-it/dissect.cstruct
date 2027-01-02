@@ -454,8 +454,10 @@ class CStyleParser(Parser):
         if self._at(*NAME_TYPES):
             name = self._expect_name(*NAME_TYPES).value
 
-            if not self._at(TokenType.LBRACE, TokenType.COLON):
-                # enum name ... (type reference)
+            if not self._at(TokenType.LBRACE, TokenType.COLON) or (
+                self._at(TokenType.COLON) and self._peek().type == TokenType.NUMBER
+            ):
+                # enum name ... (type reference), also of an unnamed bit field, e.g. `enum name : 4;`
                 return self._resolve(name, start_token)
 
         # Optional base type
@@ -556,7 +558,11 @@ class CStyleParser(Parser):
             # Each name starts from the base type, e.g. b is a char * in `char *a, *b;`, not a char **
             while has_name:
                 start_token = self._current()
-                type_, name, bits = self._parse_field_name(base_type, names)
+                if self._at(TokenType.COLON):
+                    # Unnamed bit field, e.g. `uint8 : 4;`
+                    type_, name, bits = base_type, None, self._parse_bit_width()
+                else:
+                    type_, name, bits = self._parse_field_name(base_type, names)
                 attrs = type_attrs | self._parse_attributes()
 
                 alignment = type_.__alignment__ or 1
@@ -566,7 +572,8 @@ class CStyleParser(Parser):
                     raise self._error(f"changing the alignment of field {name!r} is unsupported", token=start_token)
 
                 fields.append(Field(name, type_, bits))
-                names[name] = None
+                if name is not None:
+                    names[name] = None
 
                 has_name = self._match(TokenType.COMMA)
 
@@ -594,16 +601,21 @@ class CStyleParser(Parser):
         type_ = self._parse_array_dimensions(type_, fields)
 
         # Bitfield
-        bits = None
-        if self._match(TokenType.COLON):
-            token = self._expect(TokenType.NUMBER)
-            try:
-                bits = parse_number(token.value)
-            except ValueError:
-                # E.g. 1.5
-                raise self._error(f"expected an integer bit field width, got {token.value}", token=token) from None
+        bits = self._parse_bit_width()
 
         return type_, name.strip(), bits
+
+    def _parse_bit_width(self) -> int | None:
+        """Parses ``(':' NUMBER)?``, the width of a bit field."""
+        if not self._match(TokenType.COLON):
+            return None
+
+        token = self._expect(TokenType.NUMBER)
+        try:
+            return parse_number(token.value)
+        except ValueError:
+            # E.g. 1.5
+            raise self._error(f"expected an integer bit field width, got {token.value}", token=token) from None
 
     def _parse_array_dimensions(self, base_type: type[BaseType], fields: dict[str, None] | None) -> type[BaseType]:
         """Parse array dimensions following a field name, e.g., ``field[10][20]``."""
@@ -695,7 +707,10 @@ class CStyleParser(Parser):
             ):
                 # This identifier is followed by a field delimiter, it should be the field name,
                 # UNLESS the current parts don't form a valid type yet.
-                if " ".join(parts) in self.cs.types:
+                # Except for an unnamed bit field of a type with more words, e.g. `long long : 3;`
+                if " ".join(parts) in self.cs.types and not (
+                    next_after.type == TokenType.COLON and " ".join([*parts, self._current().value]) in self.cs.types
+                ):
                     break
 
                 # Current parts don't resolve, consume and hope this completes the type name

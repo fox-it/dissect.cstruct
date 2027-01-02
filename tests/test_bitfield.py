@@ -7,7 +7,9 @@ import sys
 import pytest
 
 from dissect.cstruct.cstruct import cstruct
+from dissect.cstruct.dump import dumpstruct
 from dissect.cstruct.exception import DefinitionError, WriteError
+from dissect.cstruct.util import offsetof
 from tests.util import source_lines, verify_compiled
 
 
@@ -668,3 +670,87 @@ def test_bitfield_in_nested_struct_write(cs: cstruct, compiled: bool) -> None:
     fh = io.BytesIO()
     assert cs.test.write(fh, cs.test(d=1, e=cs.nested(a=1, b=2, c=b"x"), f=3)) == 5
     assert fh.getvalue() == b"\x01\x21x\x03\x00"
+
+
+@pytest.mark.parametrize(("endian", "expected"), [("<", b"\x0a\x00\x50\x07"), (">", b"\xa0\x00\x05\x07")])
+def test_bitfield_unnamed(cs: cstruct, compiled: bool, endian: str, expected: bytes) -> None:
+    cdef = """
+    struct test {
+        uint8   a:4;
+        uint8   :4;
+        uint8   :8;
+        uint8   :4;
+        uint8   b:4;
+        uint8   c;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+    cs.endian = endian
+
+    assert verify_compiled(cs.test, compiled)
+    assert len(cs.test) == 4
+    assert list(cs.test.__members__) == ["a", "b", "c"]
+    assert offsetof(cs.test, "c") == 3
+
+    # The values of the unnamed bits are ignored
+    obj = cs.test(bytes(x | y for x, y in zip(expected, b"\x00\xff\x00\x00", strict=True)))
+    assert (obj.a, obj.b, obj.c) == (10, 5, 7)
+    assert "None" not in repr(obj)
+
+    # And they're written as zeros
+    assert bytes(obj) == expected
+    assert cs.test(10, 5, 7).__values__ == obj.__values__
+
+
+def test_bitfield_unnamed_types(cs: cstruct, compiled: bool) -> None:
+    cdef = """
+    enum color : uint8 { RED };
+
+    struct test {
+        unsigned int        :32;
+        long long           :64;
+        enum color          :4;
+        uint8               a:4, :4, b:4;
+        uint8               uint8;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert verify_compiled(cs.test, compiled)
+    assert list(cs.test.__members__) == ["a", "b", "uint8"]
+    assert len(cs.test) == 15
+
+    # The unnamed enum bits share a storage unit with a, as they have the same size
+    obj = cs.test(b"\xff" * 12 + b"\x1f\x2f\x03")
+    assert (obj.a, obj.b, obj.uint8) == (1, 2, 3)
+    assert bytes(obj) == b"\x00" * 12 + b"\x10\x20\x03"
+
+
+def test_bitfield_unnamed_union(cs: cstruct, compiled: bool) -> None:
+    cdef = """
+    union test {
+        uint32  :32;
+        uint8   a;
+    };
+    """
+    cs.load(cdef, compiled=compiled)
+
+    assert len(cs.test) == 4
+    assert list(cs.test.__members__) == ["a"]
+    assert cs.test(b"\x01\x02\x03\x04").a == 1
+    assert bytes(cs.test(2)) == b"\x02\x00\x00\x00"
+
+
+def test_bitfield_unnamed_cdef_and_dumpstruct(cs: cstruct, compiled: bool) -> None:
+    cs.load("struct test { uint8 :4; uint8 b:4; uint8 c; };", compiled=compiled)
+
+    other = cstruct().load(cs.test.cdef())
+    assert other.test(b"\x50\x07").__values__ == {"b": 5, "c": 7}
+
+    nodes = dumpstruct(cs.test(b"\x50\x07"), output="dict")["fields"]
+    assert [(node["name"], node["offset"]) for node in nodes] == [("b", 0), ("c", 1)]
+
+
+def test_bitfield_unnamed_zero_width(cs: cstruct) -> None:
+    with pytest.raises(DefinitionError, match="is zero or negative"):
+        cs.load("struct test { uint8 a:4; uint8 :0; uint8 b:4; };")

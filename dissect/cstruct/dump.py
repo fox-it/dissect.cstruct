@@ -270,6 +270,14 @@ def _describe_fields(structure: Structure, start: int | None) -> list[dict[str, 
         elif structure.__align__ and offset is not None and not shares_bits:
             offset += (start - offset) & (field.alignment - 1)
 
+        # An unnamed bit field has no value to show, but can be the first one of its storage unit
+        if field.is_unnamed_bits:
+            if not shares_bits:
+                bits_offset = offset
+                if offset is not None:
+                    offset += field.bits_type.__size__
+            continue
+
         # Of fields with a repeated name ("_"), a structure only keeps the value and size of the last one
         if structure.__class__.__lookup__[field._name] is field:
             value, size = getattr(structure, field._name), sizes.get(field._name)

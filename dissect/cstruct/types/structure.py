@@ -79,6 +79,11 @@ class Field:
             raise DefinitionError(f"Bit fields of type {type_.__name__} are unsupported")
         return type_
 
+    @property
+    def is_unnamed_bits(self) -> bool:
+        """Whether this is an unnamed bit field, e.g. ``uint8 : 4``, which takes up bits but has no value."""
+        return self.name is None and self.bits is not None
+
     def __repr__(self) -> str:
         bits_str = f" : {self.bits}" if self.bits else ""
         return f"<Field {self.name} {self.type.__name__}{bits_str}>"
@@ -152,7 +157,7 @@ class StructureMetaType(MetaType):
             if cls.__packed__:
                 field.alignment = 1
 
-            if field._name in lookup and field._name != "_":
+            if field._name in lookup and field._name != "_" and not field.is_unnamed_bits:
                 raise DefinitionError(f"Duplicate field name: {field._name}")
 
             if field.bits is not None and field.bits <= 0:
@@ -160,6 +165,10 @@ class StructureMetaType(MetaType):
 
             if field.bits and field.bits > field.bits_type.__size__ * 8:
                 raise DefinitionError(f"Width of bit field {field._name} exceeds its type")
+
+            # Only part of the layout, so it's not a member, an argument of __init__ or part of __eq__
+            if field.is_unnamed_bits:
+                continue
 
             if not field.type.__dynamic__:
                 static_sizes[field._name] = field.type.__size__
@@ -314,6 +323,9 @@ class StructureMetaType(MetaType):
                     unit = bits_type._read(stream, endian=endian)
                     little = ENDIANNESS_TO_BYTEORDER_MAP[endian] == "little"
 
+                if field.is_unnamed_bits:
+                    continue
+
                 value = _get_bits(unit, bits_type, field.bit_offset, field.bits, little)
                 # Values are of the integer type of the bit field, e.g. a uint8 for char c : 4
                 value = field.type(value) if isinstance(field.type, EnumMetaType) else type.__call__(bits_type, value)
@@ -380,7 +392,7 @@ class StructureMetaType(MetaType):
                 stream.write(b"\x00" * align_pad)
                 offset += align_pad
 
-            value = getattr(data, field._name) if lookup[field._name] is field or field.type.__dynamic__ else None
+            value = getattr(data, field._name) if lookup.get(field._name) is field or field.type.__dynamic__ else None
             if value is None:
                 value = field_type.__default__()
 
@@ -629,7 +641,8 @@ class UnionMetaType(StructureMetaType):
 
             # User (partial) initialization, rebuild the union
             # First user-provided field is the one used to rebuild the union
-            arg_fields = (field._name for _, field in zip(args, cls.__fields__, strict=False))
+            fields = (field for field in cls.__fields__ if not field.is_unnamed_bits)
+            arg_fields = (field._name for _, field in zip(args, fields, strict=False))
             kwarg_fields = (name for name in kwargs if name in cls.__lookup__)
             if (first_field := next(chain(arg_fields, kwarg_fields), None)) is not None:
                 obj._rebuild(first_field)
@@ -676,6 +689,9 @@ class UnionMetaType(StructureMetaType):
             buf = io.BytesIO(stream.read(cls.__size__))
 
         for field in cls.__fields__:
+            if field.is_unnamed_bits:
+                continue
+
             field_type = field.type
 
             start = 0
@@ -1076,6 +1092,8 @@ def _is_discarded(type_: type[Structure], field: Field) -> bool:
 
     A structure only keeps the value of the last field with a name. A dynamic field doesn't have a size to write.
     """
+    if field.is_unnamed_bits:
+        return True
     return type_.__lookup__.get(field._name, field) is not field and not field.type.__dynamic__
 
 

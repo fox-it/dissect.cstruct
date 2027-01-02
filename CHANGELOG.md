@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `cs.cdef()` and `cls.cdef()` return the C definition of everything that is loaded, or of a single type.
 - An `endian` argument for reading, writing and `dereference()`, e.g. `cs.uint16(b"\x00\x01", endian=">")` is 1.
 - `f16`, `f32` and `f64` unpack floats, and `pf16`, `pf32` and `pf64` pack them, e.g. `f32(b"\x00\x00\x80\x3f")` is `1.0`.
+- Unnamed bit fields, e.g. `uint8 : 4;`, which take up bits but aren't fields of the structure.
 - `sizeof` and `offsetof` functions, e.g. `offsetof(cs.header, "size")`. `offsetof` can also be used in expressions, and raises an error for a bit field, like in C.
 - More than one name in a declaration, e.g. `uint8 *a, b[2];`, enums in structures, typedefs of enums, e.g. `typedef enum { RED } Color;`, and references to enums and flags, e.g. `enum color a;`.
 - The `packed` and `aligned(n)` attributes of a structure with `align=True`, e.g. `struct a { ... } __attribute__((packed));`.

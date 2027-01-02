@@ -571,7 +571,7 @@ class _ReadSourceGenerator(_SourceGenerator):
 
         # If the field is a dynamic array, generate the code for the length evaluation
         # Integer fields that were read before are used directly
-        types = {field._name: field.type for field in self.fields}
+        types = {field._name: field.type for field in self.fields if not field.is_unnamed_bits}
         variables = {name: f"int({var})" for name, var in self._assigned if issubclass(types[name], _INTEGER_TYPES)}
         count = num_entries.source(variables, context)
 
@@ -599,6 +599,12 @@ class _ReadSourceGenerator(_SourceGenerator):
         lines = []
         if not field.bit_offset:
             lines.append(f"_bit_unit = {self._type_symbol(read_type)}._read(stream, endian=endian)")
+
+        if field.is_unnamed_bits:
+            # Nothing to assign, only the storage unit may have to be read
+            if lines:
+                yield _block(lines)
+            return
 
         # Little endian puts the first bit field in the least significant bits
         little = field.bit_offset
